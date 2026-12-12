@@ -31,10 +31,11 @@ for path in glob.glob("android/app/src/main/kotlin/**/MainActivity.kt", recursiv
         first + "\n\nimport io.flutter.embedding.android.FlutterFragmentActivity\n\nclass MainActivity : FlutterFragmentActivity()\n"
     )
 
-# 3. minSdk 23 (secure storage and biometrics).
+# 3. minSdk 23 (secure storage and biometrics) and compileSdk 35 (newer plugins need it).
 for gradle in glob.glob("android/app/build.gradle*"):
     g = open(gradle, encoding="utf-8").read()
     g = g.replace("flutter.minSdkVersion", "23")
+    g = g.replace("flutter.compileSdkVersion", "35")
     open(gradle, "w", encoding="utf-8").write(g)
 
 print("Android project patched for ALADIN+")
