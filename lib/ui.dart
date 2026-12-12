@@ -1,0 +1,198 @@
+import 'package:flutter/material.dart';
+import 'data.dart';
+import 'i18n.dart';
+
+/// Which screen is showing. 0 home, 1 milk, 2 rent, 3 bijli, 4 household, 5 loans, 6 todo, 7 study, 8 other, 9 settings.
+final ValueNotifier<int> nav = ValueNotifier<int>(0);
+
+/// Study tab to open when jumping in from Home ('hours','plan','chap','vac','exams').
+final ValueNotifier<String> studyTab = ValueNotifier<String>('hours');
+
+class Brand {
+  static const indigo = Color(0xFF3B2FA0);
+  static const indigo2 = Color(0xFF5B4BE0);
+  static const gold = Color(0xFFF2A516);
+  static const goldSoft = Color(0xFFFFF2D3);
+  static const up = Color(0xFF1D6FD1);
+  static const miss = Color(0xFFD6312F);
+  static const paid = Color(0xFF1B8A52);
+  static const heroGradient = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF2A1F86), Color(0xFF5B4BE0)]);
+}
+
+Color statusColor(String s) => s == 'upcoming' ? Brand.up : s == 'missed' ? Brand.miss : s == 'paid' ? Brand.paid : Brand.gold;
+
+ThemeData buildTheme(Brightness b) {
+  final cs = ColorScheme.fromSeed(seedColor: Brand.indigo, brightness: b, secondary: Brand.gold);
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: cs,
+    scaffoldBackgroundColor: b == Brightness.dark ? const Color(0xFF111020) : const Color(0xFFF4F3F8),
+    inputDecorationTheme: InputDecorationTheme(
+      isDense: true,
+      filled: true,
+      fillColor: cs.surfaceContainerHighest.withOpacity(.5),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: cs.outlineVariant)),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: cs.outlineVariant)),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    ),
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)), padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16))),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)), padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16))),
+  );
+}
+
+Widget card(BuildContext c, {required Widget child, EdgeInsets? margin, Color? color, bool dashed = false, VoidCallback? onTap}) {
+  final cs = Theme.of(c).colorScheme;
+  final box = Container(
+    margin: margin ?? const EdgeInsets.fromLTRB(16, 0, 16, 12),
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(color: color ?? cs.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: cs.outlineVariant)),
+    child: child,
+  );
+  if (onTap == null) return box;
+  return GestureDetector(onTap: onTap, child: box);
+}
+
+Widget kvRow(BuildContext c, String l, String v, {Color? vc, bool big = false, bool top = false}) {
+  final st = TextStyle(fontWeight: big ? FontWeight.w800 : FontWeight.w600, fontSize: big ? 16 : 14, color: vc);
+  return Container(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    decoration: top ? BoxDecoration(border: Border(top: BorderSide(color: Theme.of(c).colorScheme.outlineVariant))) : null,
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(child: Text(l, style: TextStyle(fontSize: big ? 15 : 14, fontWeight: big ? FontWeight.w800 : FontWeight.w400))),
+      const SizedBox(width: 10),
+      Flexible(child: Text(v, textAlign: TextAlign.right, style: st)),
+    ]),
+  );
+}
+
+/// A column of key/value rows with separators.
+Widget kvList(BuildContext c, List<List<dynamic>> rows) {
+  return Column(children: [
+    for (var i = 0; i < rows.length; i++)
+      kvRow(c, rows[i][0] as String, rows[i][1] as String, vc: rows[i].length > 2 ? rows[i][2] as Color? : null, big: rows[i].length > 3 && rows[i][3] == true, top: i > 0),
+  ]);
+}
+
+Widget stitle(String s) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(s, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)));
+
+Widget tagChip(String text, String kind) {
+  final c = statusColor(kind);
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(color: c.withOpacity(.15), borderRadius: BorderRadius.circular(99)),
+    child: Text(text.toUpperCase(), style: TextStyle(color: c, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: .5)),
+  );
+}
+
+Widget sectionRow(BuildContext c, String title, {String? action, VoidCallback? onAction}) {
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+    child: Row(children: [
+      Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+      if (action != null) TextButton(onPressed: onAction, child: Text(action)),
+    ]),
+  );
+}
+
+Widget pageTop(BuildContext c, String title, {String? sub, Widget? trailing}) {
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+    child: Row(children: [
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 22)),
+          if (sub != null) Text(sub, style: TextStyle(fontSize: 12, color: Theme.of(c).colorScheme.onSurfaceVariant)),
+        ]),
+      ),
+      if (trailing != null) trailing,
+    ]),
+  );
+}
+
+Widget field(TextEditingController ctl, String label, {TextInputType? type, bool enabled = true, int lines = 1, bool obscure = false, ValueChanged<String>? onChanged, String? hint}) {
+  return TextField(
+    controller: ctl,
+    keyboardType: type,
+    enabled: enabled,
+    minLines: lines,
+    maxLines: obscure ? 1 : (lines == 1 ? 1 : lines + 3),
+    obscureText: obscure,
+    onChanged: onChanged,
+    decoration: InputDecoration(labelText: label, hintText: hint),
+  );
+}
+
+const numType = TextInputType.numberWithOptions(decimal: true, signed: true);
+
+Widget row2(Widget a, Widget b) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: a), const SizedBox(width: 10), Expanded(child: b)]);
+const gap = SizedBox(height: 10);
+
+/// Tap-to-pick date field. Value is 'yyyy-MM-dd' or ''.
+class DateField extends StatelessWidget {
+  final String label;
+  final String value;
+  final ValueChanged<String> onChanged;
+  const DateField({super.key, required this.label, required this.value, required this.onChanged});
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () async {
+        final init = value.isEmpty ? DateTime.now() : parseD(value);
+        final d = await showDatePicker(context: context, initialDate: init, firstDate: DateTime(2020), lastDate: DateTime(2100));
+        if (d != null) onChanged(fmtD(d));
+      },
+      child: InputDecorator(
+        decoration: InputDecoration(labelText: label, suffixIcon: const Icon(Icons.calendar_today, size: 18)),
+        child: Text(value.isEmpty ? '-' : dLabel(value)),
+      ),
+    );
+  }
+}
+
+class MonthDropdown extends StatelessWidget {
+  final String label;
+  final String value;
+  final ValueChanged<String> onChanged;
+  const MonthDropdown({super.key, required this.label, required this.value, required this.onChanged});
+  @override
+  Widget build(BuildContext context) {
+    final cur = curM();
+    final items = monthsBetween(addM(cur, -36), addM(cur, 6));
+    if (!items.contains(value)) items.add(value);
+    items.sort();
+    return DropdownButtonFormField<String>(
+      value: value,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: label),
+      items: [for (final m in items.reversed) DropdownMenuItem(value: m, child: Text(mLabel(m)))],
+      onChanged: (v) {
+        if (v != null) onChanged(v);
+      },
+    );
+  }
+}
+
+Widget choiceChips<T>(List<T> values, T selected, String Function(T) label, ValueChanged<T> onTap) {
+  return Wrap(spacing: 6, runSpacing: 6, children: [
+    for (final v in values) ChoiceChip(label: Text(label(v)), selected: v == selected, onSelected: (_) => onTap(v)),
+  ]);
+}
+
+void toast(BuildContext c, String m) {
+  ScaffoldMessenger.of(c)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(m), behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2)));
+}
+
+Widget progressBar(double v) => ClipRRect(borderRadius: BorderRadius.circular(9), child: LinearProgressIndicator(value: v.clamp(0, 1).toDouble(), minHeight: 8));
+
+/// Balance block shared by milk, rent and electricity.
+Widget balanceRows(BuildContext c, double open, double paid, double close, {String paidDate = ''}) {
+  return Column(children: [
+    if (open > 0) kvRow(c, tr('prevDue'), inr(open), vc: Brand.miss),
+    if (open < 0) kvRow(c, tr('advAdj'), '-${inr(-open)}', vc: Brand.paid),
+    kvRow(c, tr('paidL') + (paidDate.isEmpty ? '' : ' · ${dLabel(paidDate)}'), '-${inr(paid)}', vc: Brand.paid, top: true),
+    kvRow(c, close > 0 ? tr('dueNext') : close < 0 ? tr('advNext') : tr('settled'), inr(close.abs()), vc: close > 0 ? Brand.miss : Brand.paid, big: true, top: true),
+  ]);
+}
