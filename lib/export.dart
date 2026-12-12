@@ -173,7 +173,7 @@ String whatsappText(List<Section> secs, List<String> months) {
       b.writeln(r.value.isEmpty ? r.label : '${r.label}: ${r.value}');
     }
     b.writeln('──────────');
-    b.writeln('_$_brand_');
+    b.writeln('_${_brand}_');
     if (i < secs.length - 1) b.writeln('\n');
   }
   return b.toString().trimRight();
