@@ -38,4 +38,23 @@ for gradle in glob.glob("android/app/build.gradle*"):
     g = g.replace("flutter.compileSdkVersion", "35")
     open(gradle, "w", encoding="utf-8").write(g)
 
+# 4. Old plugin modules (for example printing) compile against SDK 30 and miss the lStar attribute.
+#    Force every plugin module to compile against SDK 35.
+FORCE = """subprojects {
+    afterEvaluate { project ->
+        if (project.hasProperty('android') && project.name != 'app') {
+            project.android.compileSdkVersion 35
+        }
+    }
+}
+
+"""
+for root in ("android/build.gradle", "android/build.gradle.kts"):
+    try:
+        rg = open(root, encoding="utf-8").read()
+    except FileNotFoundError:
+        continue
+    if root.endswith(".gradle") and "compileSdkVersion 35" not in rg:
+        open(root, "w", encoding="utf-8").write(FORCE + rg)
+
 print("Android project patched for ALADIN+")
