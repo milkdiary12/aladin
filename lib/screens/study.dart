@@ -1,7 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../data.dart';
 import '../i18n.dart';
+import '../sarkari.dart';
 import '../ui.dart';
+
+const _quals = ['q10', 'q12', 'qDip', 'qUG', 'qGrad', 'qMaster', 'qPM'];
+
+/// Opens a link only if it is on the allowed site.
+Future<void> openSafe(BuildContext c, String url) async {
+  if (!isAllowedUrl(url)) {
+    toast(c, tr('badFile'));
+    return;
+  }
+  await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+}
+
+bool isApplied(Map<String, dynamic> v) => v['filled'] == true && v['paid'] == true;
 
 class StudyScreen extends StatefulWidget {
   const StudyScreen({super.key});
@@ -10,35 +25,120 @@ class StudyScreen extends StatefulWidget {
 }
 
 class _StudyScreenState extends State<StudyScreen> {
-  String tab = studyTab.value;
-  final hrs = TextEditingController();
-  final subj = TextEditingController();
-  final strat = TextEditingController(text: sv(app.study['strategy']));
-  final newPlan = TextEditingController();
-  final chS = TextEditingController();
-  final chC = TextEditingController();
-  String chP = 'high';
+  String tab = studyTab.value == 'exams' ? 'exams' : 'vac';
+  bool busy = false;
+  String msg = '';
   final vN = TextEditingController();
   final vF = TextEditingController();
   String vL = '';
 
+  @override
+  void initState() {
+    super.initState();
+    // Quietly look for updates on approved vacancies when the screen opens (at most every 3 hours).
+    final lc = sv(app.study['lastCheck']);
+    final stale = lc.isEmpty || DateTime.tryParse(lc.replaceFirst(' ', 'T'))?.isBefore(DateTime.now().subtract(const Duration(hours: 3))) != false;
+    if (stale && app.SL('vac').isNotEmpty) _updates(silent: true);
+  }
+
   void _save() {
     app.changed();
-    setState(() {});
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _find() async {
+    final lvl = userLevel(app.study['qual'] as List);
+    if (lvl == 0) {
+      toast(context, tr('qualHelp'));
+      return;
+    }
+    setState(() {
+      busy = true;
+      msg = tr('fetching');
+    });
+    try {
+      final skip = <String>{
+        for (final r in app.study['rejected'] as List) r.toString(),
+        for (final v in app.SL('vac')) sv(v['url']),
+        for (final p in app.SL('pending')) sv(p['url']),
+      };
+      final found = await fetchVacancies(skip);
+      final pend = app.study['pending'] as List;
+      var n = 0;
+      for (final f in found) {
+        if (f.level != 0 && f.level > lvl) continue;
+        pend.add({'title': f.title, 'url': f.url, 'last': f.last, 'level': f.level});
+        n++;
+      }
+      app.study['lastCheck'] = nowStamp();
+      app.changed();
+      msg = n == 0 ? tr('noneNew') : '$n ${tr('newFound')}';
+    } catch (_) {
+      msg = tr('fetchFail');
+    }
+    if (mounted) setState(() => busy = false);
+    await _updates(silent: true);
+  }
+
+  Future<void> _updates({bool silent = false}) async {
+    final vacs = app.SL('vac').where((v) => sv(v['url']).isNotEmpty).toList();
+    if (vacs.isEmpty) return;
+    if (!silent && mounted) setState(() => busy = true);
+    try {
+      final hits = await fetchUpdates({for (final v in vacs) '${v['id']}': sv(v['name'])});
+      for (final v in vacs) {
+        final list = (v['updates'] as List?) ?? [];
+        v['updates'] = list;
+        for (final h in hits['${v['id']}'] ?? <UpdateHit>[]) {
+          if (list.any((u) => (u as Map)['url'] == h.url)) continue;
+          list.add({'type': h.type, 'title': h.title, 'url': h.url, 'seen': false});
+        }
+      }
+      app.study['lastCheck'] = nowStamp();
+      app.changed();
+    } catch (_) {
+      if (!silent && mounted) toast(context, tr('fetchFail'));
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  void _approve(Map<String, dynamic> p) {
+    (app.study['pending'] as List).remove(p);
+    app.SL('vac').add({
+      'id': app.newStudyId(),
+      'name': sv(p['title']),
+      'url': sv(p['url']),
+      'last': sv(p['last']),
+      'fee': 0,
+      'filled': false,
+      'paid': false,
+      'examDate': '',
+      'correction': '',
+      'appeared': false,
+      'res': '',
+      'updates': <dynamic>[],
+    });
+    _save();
+    _updates(silent: true);
+  }
+
+  void _reject(Map<String, dynamic> p) {
+    (app.study['rejected'] as List).add(sv(p['url']));
+    (app.study['pending'] as List).remove(p);
+    _save();
   }
 
   @override
   Widget build(BuildContext context) {
-    final ex = app.SL('ex');
-    final given = ex.where((e) => e['state'] == 'given').length;
-    final pend = ex.where((e) => e['state'] == 'up').length;
+    final cs = Theme.of(context).colorScheme;
+    final vacs = app.SL('vac');
+    final applied = vacs.where(isApplied).toList();
     final stats = [
       [inr(app.studySpent), 'spent'],
-      ['${ex.length}', 'applied'],
-      ['$given', 'given'],
-      ['$pend', 'pending']
+      ['${vacs.length - applied.length}', 'tVac'],
+      ['${applied.length}', 'examInfo'],
+      ['${applied.where((v) => v['appeared'] == true).length}', 'appeared'],
     ];
-    const tabs = [['hours', 'tHours'], ['plan', 'tPlan'], ['chap', 'tChap'], ['vac', 'tVac'], ['exams', 'tExam']];
     return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
       pageTop(context, tr('study'), sub: tr('studySub')),
       Padding(
@@ -49,299 +149,236 @@ class _StudyScreenState extends State<StudyScreen> {
               child: Container(
                 margin: const EdgeInsets.symmetric(horizontal: 4),
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: Theme.of(context).colorScheme.outlineVariant)),
-                child: Column(children: [Text(s[0], style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)), Text(tr(s[1]), style: TextStyle(fontSize: 10.5, color: Theme.of(context).colorScheme.onSurfaceVariant))]),
+                decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: cs.outlineVariant)),
+                child: Column(children: [Text(s[0], style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)), Text(tr(s[1]), style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant))]),
               ),
             ),
         ]),
       ),
-      card(context, child: Wrap(spacing: 6, runSpacing: 6, children: [for (final t in tabs) ChoiceChip(label: Text(tr(t[1])), selected: tab == t[0], onSelected: (_) => setState(() => tab = t[0]))])),
-      if (tab == 'hours') ..._hours(context),
-      if (tab == 'plan') ..._plan(context),
-      if (tab == 'chap') ..._chapters(context),
-      if (tab == 'vac') ..._vacancies(context),
-      if (tab == 'exams') ..._exams(context),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<String>(
+            showSelectedIcon: false,
+            segments: [ButtonSegment(value: 'vac', label: Text(tr('vacancies'))), ButtonSegment(value: 'exams', label: Text(tr('examInfo')))],
+            selected: {tab},
+            onSelectionChanged: (s) => setState(() => tab = s.first),
+          ),
+        ),
+      ),
+      if (tab == 'vac') ..._vacTab(context, cs) else ..._examTab(context, cs),
     ]);
   }
 
-  // ---- hours ----
-  List<Widget> _hours(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final hours = app.study['hours'] as Map<String, dynamic>;
-    final days = [for (var i = 6; i >= 0; i--) fmtD(today0().subtract(Duration(days: i)))];
-    final vals = [for (final d in days) nd(hours[d])];
-    double mx = 1, total = 0;
-    for (final v in vals) {
-      if (v > mx) mx = v;
-      total += v;
-    }
-    const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  // ------------------------------------------------------------ vacancies
+  List<Widget> _vacTab(BuildContext context, ColorScheme cs) {
+    final qual = (app.study['qual'] as List).cast<dynamic>();
+    final pend = app.SL('pending');
+    final tracked = app.SL('vac').where((v) => !isApplied(v)).toList()..sort((a, b) => (sv(a['last']).isEmpty ? '9999' : sv(a['last'])).compareTo(sv(b['last']).isEmpty ? '9999' : sv(b['last'])));
     return [
       card(context,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            stitle('${tr('week')} · ${num2(total)} h'),
-            SizedBox(
-              height: 110,
-              child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                for (var i = 0; i < 7; i++)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-                        Text(vals[i] == 0 ? '' : num2(vals[i]), style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant)),
-                        const SizedBox(height: 2),
-                        Container(height: 3 + 70 * vals[i] / mx, decoration: BoxDecoration(color: days[i] == todayS() ? Brand.gold : cs.primary, borderRadius: BorderRadius.circular(6))),
-                        const SizedBox(height: 4),
-                        Text(wd[parseD(days[i]).weekday - 1], style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant)),
-                      ]),
-                    ),
-                  ),
-              ]),
-            ),
-          ])),
-      card(context,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            stitle(tr('logHours')),
-            row2(field(hrs, tr('hoursL'), type: numType), field(subj, tr('subjectL'))),
-            gap,
-            SizedBox(width: double.infinity, child: FilledButton(onPressed: () {
-              final h = double.tryParse(hrs.text) ?? 0;
-              if (h <= 0) {
-                toast(context, tr('fillAll'));
-                return;
-              }
-              hours[todayS()] = nd(hours[todayS()]) + h;
-              hrs.clear();
-              subj.clear();
-              _save();
-              toast(context, tr('saved'));
-            }, child: Text(tr('add')))),
-          ])),
-    ];
-  }
-
-  // ---- strategy planner ----
-  List<Widget> _plan(BuildContext context) {
-    final plan = app.SL('plan');
-    return [
-      card(context,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            stitle(tr('strategy')),
-            field(strat, tr('strategy'), lines: 4, onChanged: (v) {
-              app.study['strategy'] = v;
-              app.changed();
-            }),
-          ])),
-      card(context,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            stitle(tr('dailyPlan')),
-            for (final p in plan)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                onTap: () {
-                  p['done'] = p['done'] != true;
-                  _save();
-                },
-                leading: Icon(p['done'] == true ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, color: p['done'] == true ? Brand.paid : null),
-                title: Text(sv(p['t']), style: TextStyle(decoration: p['done'] == true ? TextDecoration.lineThrough : null)),
-                trailing: IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () {
-                  (app.study['plan'] as List).remove(p);
-                  _save();
-                }),
-              ),
-            Row(children: [
-              Expanded(child: field(newPlan, tr('newPlan'))),
-              const SizedBox(width: 8),
-              FilledButton(onPressed: () {
-                if (newPlan.text.trim().isEmpty) return;
-                (app.study['plan'] as List).add({'t': newPlan.text.trim(), 'done': false});
-                newPlan.clear();
-                _save();
-              }, child: Text(tr('add'))),
+            stitle(tr('qualification')),
+            Text(tr('qualHelp'), style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final q in _quals)
+                FilterChip(
+                    label: Text(tr(q)),
+                    selected: qual.contains(q),
+                    onSelected: (v) {
+                      v ? qual.add(q) : qual.remove(q);
+                      _save();
+                    }),
             ]),
-          ])),
-    ];
-  }
-
-  // ---- important chapters ----
-  List<Widget> _chapters(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final ch = app.SL('chap');
-    return [
-      card(context,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            stitle(tr('impChap')),
-            if (ch.isEmpty) Text(tr('nothing')),
-            for (final c in ch)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                onTap: () {
-                  c['done'] = c['done'] != true;
-                  _save();
-                },
-                leading: Icon(c['done'] == true ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, color: c['done'] == true ? Brand.paid : null),
-                title: Text(sv(c['c']), style: TextStyle(decoration: c['done'] == true ? TextDecoration.lineThrough : null)),
-                subtitle: Text(sv(c['s']), style: TextStyle(color: cs.onSurfaceVariant)),
-                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(tr(c['p'] == 'high' ? 'high' : 'med'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c['p'] == 'high' ? Brand.miss : cs.onSurfaceVariant)),
-                  IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () {
-                    (app.study['chap'] as List).remove(c);
-                    _save();
-                  }),
-                ]),
-              ),
-          ])),
-      card(context,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            row2(field(chS, tr('subjectL')), field(chC, tr('chapter'))),
             gap,
-            DropdownButtonFormField<String>(value: chP, decoration: InputDecoration(labelText: tr('priority')), items: [DropdownMenuItem(value: 'high', child: Text(tr('high'))), DropdownMenuItem(value: 'med', child: Text(tr('med')))], onChanged: (v) => setState(() => chP = v ?? 'high')),
-            gap,
-            SizedBox(width: double.infinity, child: FilledButton(onPressed: () {
-              if (chC.text.trim().isEmpty) {
-                toast(context, tr('fillAll'));
-                return;
-              }
-              (app.study['chap'] as List).add({'s': chS.text.trim().isEmpty ? '-' : chS.text.trim(), 'c': chC.text.trim(), 'p': chP, 'done': false});
-              chS.clear();
-              chC.clear();
-              _save();
-            }, child: Text(tr('add')))),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                  onPressed: busy ? null : _find,
+                  icon: busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.travel_explore),
+                  label: Text(tr('findNew'))),
+            ),
+            if (msg.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(msg, style: const TextStyle(fontWeight: FontWeight.w600))),
+            const SizedBox(height: 4),
+            Text('${tr('secureNote')}${sv(app.study['lastCheck']).isEmpty ? '' : '\n${tr('lastChecked')}: ${sv(app.study['lastCheck'])}'}', style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
           ])),
-    ];
-  }
-
-  // ---- vacancies ----
-  List<Widget> _vacancies(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final vac = app.SL('vac');
-    final ex = app.SL('ex');
-    return [
-      sectionRow(context, tr('openVac')),
-      if (vac.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Center(child: Text(tr('nothing')))),
-      for (final v in vac)
+      if (pend.isNotEmpty) sectionRow(context, '${tr('pending')} (${pend.length})'),
+      for (final p in pend)
         card(context,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(child: Text(sv(v['name']), style: const TextStyle(fontWeight: FontWeight.w800))),
-                tagChip(v['filled'] == true && v['paid'] == true ? tr('paid') : v['filled'] == true ? tr('homeFee') : tr('homeFill'), v['filled'] == true && v['paid'] == true ? 'paid' : 'gold'),
-                IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () {
-                  (app.study['vac'] as List).remove(v);
-                  _save();
-                }),
+              Text(sv(p['title']), style: const TextStyle(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Wrap(spacing: 6, runSpacing: 4, children: [
+                if (sv(p['last']).isNotEmpty) tagChip('${tr('lastDateL')} ${dLabel(sv(p['last']))}', 'upcoming'),
+                if (ni(p['level']) == 0) tagChip(tr('unknownElig'), 'gold'),
               ]),
-              kvRow(context, tr('lastDate'), '${dLabel(sv(v['last']))} · ${dleft(sv(v['last']))} ${tr('daysLeft')}'),
-              kvRow(context, tr('fee'), inr(nd(v['fee'])), top: true),
               const SizedBox(height: 8),
-              Wrap(spacing: 6, children: [
-                FilterChip(label: Text('${tr('formFilled')}: ${tr(v['filled'] == true ? 'yes' : 'no')}'), selected: v['filled'] == true, onSelected: (_) {
-                  v['filled'] = v['filled'] != true;
-                  if (v['filled'] != true) v['paid'] = false;
-                  _save();
-                }),
-                if (v['filled'] == true)
-                  FilterChip(label: Text('${tr('feePaid')}: ${tr(v['paid'] == true ? 'yes' : 'no')}'), selected: v['paid'] == true, onSelected: (_) {
-                    v['paid'] = v['paid'] != true;
-                    _save();
-                  }),
+              Row(children: [
+                Expanded(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: Brand.paid), onPressed: () => _approve(p), child: Text(tr('approve')))),
+                const SizedBox(width: 8),
+                Expanded(child: OutlinedButton(onPressed: () => _reject(p), child: Text(tr('reject')))),
+                IconButton(icon: const Icon(Icons.open_in_new, size: 20), tooltip: tr('openSite'), onPressed: () => openSafe(context, sv(p['url']))),
               ]),
-              if (v['filled'] == true && v['paid'] == true) ...[
-                gap,
-                SizedBox(width: double.infinity, child: FilledButton(onPressed: () {
-                  (app.study['vac'] as List).remove(v);
-                  (app.study['ex'] as List).add({'id': app.newStudyId(), 'name': v['name'], 'fee': v['fee'], 'date': sv(v['exam']), 'state': 'up', 'res': ''});
-                  _save();
-                  toast(context, tr('saved'));
-                }, child: Text(tr('complete')))),
-                Text(tr('completeHelp'), style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-              ] else ...[
-                gap,
-                DateField(label: tr('reminder'), value: sv(v['rem']), onChanged: (d) {
-                  v['rem'] = d;
-                  _save();
-                  toast(context, tr('reminderSet'));
-                }),
-              ],
             ])),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        child: Row(children: [
+          Expanded(child: Text(tr('tracked'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+          TextButton.icon(onPressed: busy ? null : () => _updates(), icon: const Icon(Icons.refresh, size: 18), label: Text(tr('checkUpd'))),
+        ]),
+      ),
+      if (tracked.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Center(child: Text(tr('nothing')))),
+      for (final v in tracked) _vacCard(context, v, cs),
       card(context,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            stitle(tr('newVac')),
+            stitle(tr('addVac')),
             field(vN, tr('vacName')),
             gap,
-            row2(DateField(label: tr('lastDate'), value: vL, onChanged: (d) => setState(() => vL = d)), field(vF, tr('fee'), type: numType)),
+            row2(DateField(label: tr('lastDateL'), value: vL, onChanged: (v) => setState(() => vL = v)), field(vF, tr('feeL'), type: numType)),
             gap,
-            SizedBox(width: double.infinity, child: FilledButton(onPressed: () {
-              if (vN.text.trim().isEmpty || vL.isEmpty) {
-                toast(context, tr('fillAll'));
-                return;
-              }
-              final rem = fmtD(parseD(vL).subtract(const Duration(days: 2)));
-              (app.study['vac'] as List).add({'id': app.newStudyId(), 'name': vN.text.trim(), 'last': vL, 'fee': double.tryParse(vF.text) ?? 0, 'filled': false, 'paid': false, 'rem': rem, 'exam': ''});
-              vN.clear();
-              vF.clear();
-              vL = '';
-              _save();
-            }, child: Text(tr('add')))),
+            SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                    onPressed: () {
+                      if (vN.text.trim().isEmpty) {
+                        toast(context, tr('fillAll'));
+                        return;
+                      }
+                      app.SL('vac').add({'id': app.newStudyId(), 'name': vN.text.trim(), 'url': '', 'last': vL, 'fee': double.tryParse(vF.text) ?? 0, 'filled': false, 'paid': false, 'examDate': '', 'correction': '', 'appeared': false, 'res': '', 'updates': <dynamic>[]});
+                      vN.clear();
+                      vF.clear();
+                      vL = '';
+                      _save();
+                    },
+                    child: Text(tr('add')))),
           ])),
-      sectionRow(context, tr('filledForms')),
-      card(context, child: ex.isEmpty ? Text(tr('nothing')) : Column(children: [for (var i = 0; i < ex.length; i++) kvRow(context, sv(ex[i]['name']), inr(nd(ex[i]['fee'])), top: i > 0)])),
     ];
   }
 
-  // ---- exams ----
-  List<Widget> _exams(BuildContext context) {
-    final ex = app.SL('ex');
-    final up = ex.where((e) => e['state'] == 'up').toList()..sort((a, b) => (sv(a['date']).isEmpty ? '9' : sv(a['date'])).compareTo(sv(b['date']).isEmpty ? '9' : sv(b['date'])));
-    final dn = ex.where((e) => e['state'] == 'given').toList();
+  Widget _updateChips(BuildContext context, Map<String, dynamic> v) {
+    final ups = ((v['updates'] as List?) ?? []).cast<Map>();
+    if (ups.isEmpty) return Text(tr('noUpd'), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant));
+    const names = {'admit': 'Admit card', 'result': 'Result', 'key': 'Answer key'};
+    return Wrap(spacing: 6, runSpacing: 6, children: [
+      for (final u in ups)
+        ActionChip(
+          avatar: u['seen'] == true ? null : const Icon(Icons.fiber_new, size: 18, color: Brand.miss),
+          label: Text(names[u['type']] ?? '${u['type']}'),
+          onPressed: () {
+            u['seen'] = true;
+            app.changed();
+            setState(() {});
+            openSafe(context, sv(u['url']));
+          },
+        ),
+    ]);
+  }
+
+  Widget _vacCard(BuildContext context, Map<String, dynamic> v, ColorScheme cs) {
+    final last = sv(v['last']);
+    final left = last.isEmpty ? null : dleft(last);
+    final fee = TextEditingController(text: nd(v['fee']) > 0 ? num2(nd(v['fee'])) : '');
+    return card(context,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text(sv(v['name']), style: const TextStyle(fontWeight: FontWeight.w800))),
+            if (sv(v['url']).isNotEmpty) IconButton(icon: const Icon(Icons.open_in_new, size: 20), onPressed: () => openSafe(context, sv(v['url']))),
+            IconButton(icon: const Icon(Icons.delete_outline, size: 20, color: Brand.miss), onPressed: () async {
+              if (await confirmDelete(context)) {
+                app.SL('vac').remove(v);
+                _save();
+              }
+            }),
+          ]),
+          if (left != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: tagChip(left < 0 ? tr('overdue') : '${tr('lastDateL')} ${dLabel(last)} · $left ${tr('days')}', left < 0 ? 'missed' : left <= 5 ? 'gold' : 'upcoming'),
+            ),
+          SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text(tr('appFilled')), value: v['filled'] == true, onChanged: (x) {
+            v['filled'] = x;
+            if (!x) v['paid'] = false;
+            _save();
+          }),
+          if (v['filled'] == true) ...[
+            Row(children: [
+              Expanded(child: field(fee, tr('feeL'), type: numType, onChanged: (x) {
+                v['fee'] = double.tryParse(x) ?? 0;
+                app.changed();
+              })),
+              const SizedBox(width: 10),
+              Expanded(child: SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text(tr('feePaid')), value: v['paid'] == true, onChanged: (x) {
+                v['paid'] = x;
+                _save();
+              })),
+            ]),
+            if (v['paid'] != true) Padding(padding: const EdgeInsets.only(top: 2), child: Text(tr('applyPending'), style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))),
+          ],
+          gap,
+          row2(DateField(label: tr('lastDateL'), value: last, onChanged: (x) {
+            v['last'] = x;
+            _save();
+          }), DateField(label: tr('corrDate'), value: sv(v['correction']), onChanged: (x) {
+            v['correction'] = x;
+            _save();
+          })),
+          gap,
+          DateField(label: tr('examDateL'), value: sv(v['examDate']), onChanged: (x) {
+            v['examDate'] = x;
+            _save();
+          }),
+          gap,
+          _updateChips(context, v),
+        ]));
+  }
+
+  // ------------------------------------------------------------ exam info
+  List<Widget> _examTab(BuildContext context, ColorScheme cs) {
+    final list = app.SL('vac').where(isApplied).toList()
+      ..sort((a, b) => (sv(a['examDate']).isEmpty ? '9999' : sv(a['examDate'])).compareTo(sv(b['examDate']).isEmpty ? '9999' : sv(b['examDate'])));
     return [
-      sectionRow(context, tr('upExams')),
-      if (up.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Center(child: Text(tr('nothing')))),
-      for (final e in up)
-        card(context,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(child: Text(sv(e['name']), style: const TextStyle(fontWeight: FontWeight.w800))),
-                tagChip(sv(e['date']).isEmpty ? tr('dateNotLive') : dleft(sv(e['date'])) > 0 ? '${dleft(sv(e['date']))} ${tr('daysLeft')}' : dleft(sv(e['date'])) == 0 ? tr('today') : tr('passed'), sv(e['date']).isEmpty ? 'gold' : 'upcoming'),
-              ]),
-              gap,
-              DateField(label: sv(e['date']).isEmpty ? tr('setDate') : tr('examTag'), value: sv(e['date']), onChanged: (d) {
-                e['date'] = d;
-                _save();
-              }),
-              kvRow(context, tr('fee'), inr(nd(e['fee']))),
-              SizedBox(width: double.infinity, child: OutlinedButton(onPressed: () {
-                e['state'] = 'given';
-                e['res'] = 'awaited';
-                if (sv(e['date']).isEmpty) e['date'] = todayS();
-                _save();
-              }, child: Text(tr('appeared')))),
-            ])),
-      sectionRow(context, tr('doneExams')),
-      card(context,
-          child: dn.isEmpty
-              ? Text(tr('nothing'))
-              : Column(children: [
-                  for (final e in dn)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [Expanded(child: Text(sv(e['name']), style: const TextStyle(fontWeight: FontWeight.w700))), Text(inr(nd(e['fee'])))]),
-                        Text(dLabel(sv(e['date'])), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                        const SizedBox(height: 6),
-                        DropdownButtonFormField<String>(
-                          value: sv(e['res']).isEmpty ? 'awaited' : sv(e['res']),
-                          decoration: InputDecoration(labelText: tr('result')),
-                          items: [for (final r in const ['awaited', 'qualified', 'notQ']) DropdownMenuItem(value: r, child: Text(tr(r)))],
-                          onChanged: (v) {
-                            e['res'] = v ?? 'awaited';
-                            app.changed();
-                          },
-                        ),
-                      ]),
-                    ),
-                ])),
+      if (list.isEmpty) Padding(padding: const EdgeInsets.all(24), child: Center(child: Text(tr('applyPending'), textAlign: TextAlign.center))),
+      for (final v in list) _examCard(context, v, cs),
     ];
+  }
+
+  Widget _examCard(BuildContext context, Map<String, dynamic> v, ColorScheme cs) {
+    final d = sv(v['examDate']);
+    final left = d.isEmpty ? null : dleft(d);
+    final res = TextEditingController(text: sv(v['res']));
+    return card(context,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text(sv(v['name']), style: const TextStyle(fontWeight: FontWeight.w800))),
+            if (sv(v['url']).isNotEmpty) IconButton(icon: const Icon(Icons.open_in_new, size: 20), onPressed: () => openSafe(context, sv(v['url']))),
+          ]),
+          Wrap(spacing: 6, children: [
+            tagChip(d.isEmpty ? tr('dateNotLive') : left! < 0 ? dLabel(d) : '${dLabel(d)} · $left ${tr('daysLeft')}', d.isEmpty ? 'gold' : left! < 0 ? 'paid' : 'upcoming'),
+            if (nd(v['fee']) > 0) tagChip('${tr('feePaid')} ${inr(nd(v['fee']))}', 'paid'),
+          ]),
+          if (sv(v['correction']).isNotEmpty) kvRow(context, tr('corrDate'), dLabel(sv(v['correction'])), top: true),
+          gap,
+          DateField(label: tr('examDateL'), value: d, onChanged: (x) {
+            v['examDate'] = x;
+            _save();
+          }),
+          SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text(tr('appeared')), value: v['appeared'] == true, onChanged: (x) {
+            v['appeared'] = x;
+            _save();
+          }),
+          field(res, tr('resultL'), onChanged: (x) {
+            v['res'] = x;
+            app.changed();
+          }),
+          gap,
+          _updateChips(context, v),
+          TextButton(onPressed: () {
+            v['filled'] = false;
+            v['paid'] = false;
+            _save();
+          }, child: Text(tr('notDone'))),
+        ]));
   }
 }

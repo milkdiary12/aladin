@@ -53,6 +53,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
     item.clear();
     amt.clear();
     billPath = null;
+    shop = shops.first;
     app.changed();
     toast(context, tr('added'));
     setState(() {});
@@ -63,11 +64,12 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
     final cs = Theme.of(context).colorScheme;
     final cyl = app.cyl;
     final cycleDays = ni(cyl['cycle']) <= 0 ? 44 : ni(cyl['cycle']);
-    final lastS = sv(cyl['last']);
+    final lastS = sv(cyl['last']).isEmpty ? todayS() : sv(cyl['last']);
     final nextDate = fmtD(parseD(lastS).add(Duration(days: cycleDays)));
     final left = dleft(nextDate);
     final since = -dleft(lastS);
-    final hist = (cyl['hist'] as List).cast<String>();
+    cyl['hist'] ??= <dynamic>[];
+    final hist = (cyl['hist'] as List).map((e) => e.toString()).toList();
     final sortedHist = [...hist]..sort();
     double? avg0;
     if (sortedHist.length >= 2) {
@@ -210,11 +212,20 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
       card(context,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             stitle(tr('addGrocery')),
-            row2(field(item, tr('item')), field(amt, tr('amountL'), type: numType)),
+            row2(field(item, tr('item'), onChanged: (_) => setState(() {})), field(amt, tr('amountL'), type: numType, onChanged: (_) => setState(() {}))),
             gap,
             row2(
-                DropdownButtonFormField<String>(value: shop, decoration: InputDecoration(labelText: tr('shop')), items: [for (final s in shops) DropdownMenuItem(value: s, child: Text(s))], onChanged: (v) => setState(() => shop = v ?? shop)),
+                DropdownButtonFormField<String>(isExpanded: true, value: shop, decoration: InputDecoration(labelText: tr('shop')), items: [for (final s in shops) DropdownMenuItem(value: s, child: Text(s))], onChanged: (v) => setState(() => shop = v ?? shop)),
                 OutlinedButton.icon(onPressed: _pickBill, icon: Icon(billPath == null ? Icons.upload_file : Icons.check_circle), label: Text(billPath == null ? tr('uploadBill') : tr('billAttached')))),
+            if (amt.text.isNotEmpty) ...[
+              gap,
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: cs.primaryContainer.withOpacity(.45), borderRadius: BorderRadius.circular(14)),
+                child: Text('${tr('total')} ${mLabel(gm)}: ${inr(gt)} + ${inr(double.tryParse(amt.text) ?? 0)} = ${inr(gt + (double.tryParse(amt.text) ?? 0))}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ],
             gap,
             SizedBox(width: double.infinity, child: FilledButton(onPressed: _addGrocery, child: Text(tr('add')))),
           ])),

@@ -6,7 +6,7 @@ import 'i18n.dart';
 final ValueNotifier<int> nav = ValueNotifier<int>(0);
 
 /// Study tab to open when jumping in from Home ('hours','plan','chap','vac','exams').
-final ValueNotifier<String> studyTab = ValueNotifier<String>('hours');
+final ValueNotifier<String> studyTab = ValueNotifier<String>('vac');
 
 class Brand {
   static const indigo = Color(0xFF3B2FA0);
@@ -240,4 +240,43 @@ Widget adjustCard(BuildContext c, double open, double bill, double paid) {
       kvRow(c, close > 0 ? tr('dueNext') : close < 0 ? tr('advNext') : tr('settled'), inr(close.abs()), vc: close > 0 ? Brand.miss : Brand.paid, big: true, top: true),
     ]),
   );
+}
+
+
+/// Paid? Yes (full amount due, worked out automatically) / No / Other amount.
+Widget payChooser(BuildContext c, String value, double due, ValueChanged<String> onChanged, TextEditingController part, {ValueChanged<String>? onPart}) {
+  final cs = Theme.of(c).colorScheme;
+  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Text(tr('paidQ'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant)),
+    const SizedBox(height: 6),
+    SizedBox(
+      width: double.infinity,
+      child: SegmentedButton<String>(
+        showSelectedIcon: false,
+        segments: [
+          ButtonSegment(value: 'yes', label: Text(tr('yes'))),
+          ButtonSegment(value: 'no', label: Text(tr('no'))),
+          ButtonSegment(value: 'part', label: Text(tr('otherAmt'))),
+        ],
+        selected: {value},
+        onSelectionChanged: (s) => onChanged(s.first),
+      ),
+    ),
+    if (value == 'yes') Padding(padding: const EdgeInsets.only(top: 6), child: Text('${tr('payingAuto')}: ${inr(due > 0 ? due : 0)}', style: const TextStyle(fontWeight: FontWeight.w700))),
+    if (value == 'part') Padding(padding: const EdgeInsets.only(top: 8), child: field(part, tr('paidAmt'), type: numType, onChanged: onPart)),
+  ]);
+}
+
+/// Amount paid for a chooser value. "Yes" pays everything due (previous balance plus this bill).
+double paidFor(String choice, double due, TextEditingController part) {
+  if (choice == 'yes') return due > 0 ? due : 0;
+  if (choice == 'part') return double.tryParse(part.text) ?? 0;
+  return 0;
+}
+
+/// Reads back which chooser value matches a saved entry.
+String choiceOf(Map<String, dynamic> e, double due) {
+  final p = nd(e['paid']);
+  if (p <= 0) return 'no';
+  return (p - due).abs() < 0.5 ? 'yes' : 'part';
 }

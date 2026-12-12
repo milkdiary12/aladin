@@ -12,105 +12,144 @@ import 'i18n.dart';
 import 'ui.dart';
 
 const exportMods = ['milk', 'rent', 'bijli', 'ghar', 'loan', 'other'];
-const _emoji = {'milk': '🥛', 'rent': '🏠', 'bijli': '⚡', 'ghar': '🛒', 'loan': '💳', 'other': '📌'};
 
+class BillRow {
+  final String label, value;
+  final bool bold, line;
+  BillRow(this.label, this.value, {this.bold = false, this.line = false});
+}
+
+/// One bill: title, vendor, buyer, details and a footer line (added when drawn).
 class Section {
   final String module;
   final String title;
-  final List<String> lines;
-  Section(this.module, this.title, this.lines);
+  final String period;
+  final String vendor;
+  final String buyer;
+  final List<BillRow> rows;
+  Section(this.module, this.title, this.period, this.vendor, this.buyer, this.rows);
+}
+
+String _billTitle(String mod) => '${tr(mod == 'loan' ? 'loan' : mod)} ${tr('billWord')}';
+String get _brand => tr('billBrand');
+String _dash(String s) => s.trim().isEmpty ? '-' : s;
+
+List<BillRow> _balanceRows(Bal x, bool carry, {String mode = ''}) {
+  final r = <BillRow>[];
+  if (carry && x.open != 0) r.add(BillRow(x.open > 0 ? tr('sCarry') : tr('sAdv'), inr(x.open.abs())));
+  r.add(BillRow(tr('sPaid'), '${inr(nd(x.e['paid']))}${payInfo(x.e)}'));
+  if (carry) r.add(BillRow(x.close >= 0 ? tr('sDue') : tr('sAdv'), inr(x.close.abs()), bold: true, line: true));
+  if (sv(x.e['note']).isNotEmpty) r.add(BillRow(tr('note'), sv(x.e['note'])));
+  return r;
 }
 
 List<Section> buildSections(Set<String> mods, List<String> months, bool carry) {
   final out = <Section>[];
+  final buyer = app.userName;
   for (final m in months) {
     if (mods.contains('milk')) {
       final s = app.milkMonth(m);
       if (s != null) {
         final c = app.milkChain(m);
-        final lines = <String>['${c.days} ${tr('days')}, ${num2(c.litres)} L × ₹${num2(c.price)} = ${inr(c.amt)}'];
-        if (carry && c.open != 0) lines.add('${c.open > 0 ? tr('sCarry') : tr('sAdv')}: ${inr(c.open.abs())}');
-        var pl = '${tr('sPaid')}: ${inr(c.paid)}';
-        final extra = <String>[];
-        if (sv(s['date']).isNotEmpty) extra.add(dLabel(sv(s['date'])));
-        extra.add(s['mode'] == 'cash' ? tr('cash') : tr('online'));
-        if (sv(s['utr']).isNotEmpty) extra.add('UTR ${s['utr']}');
-        if (c.paid > 0) pl += ' (${extra.join(', ')})';
-        lines.add(pl);
-        if (carry) lines.add('${c.close >= 0 ? tr('sDue') : tr('sAdv')}: ${inr(c.close.abs())}');
-        if (sv(s['note']).isNotEmpty) lines.add('${tr('note')}: ${s['note']}');
-        out.add(Section('milk', '${tr('milk')} · ${mLabel(m)} (${app.svcName('milk')})', lines));
+        final rows = <BillRow>[
+          BillRow(tr('days'), '${c.days}'),
+          BillRow(tr('totalLitres'), '${num2(c.litres)} L × ₹${num2(c.price)}'),
+          BillRow(tr('total'), inr(c.amt), bold: true, line: true),
+        ];
+        if (carry && c.open != 0) rows.add(BillRow(c.open > 0 ? tr('sCarry') : tr('sAdv'), inr(c.open.abs())));
+        rows.add(BillRow(tr('sPaid'), '${inr(c.paid)}${payInfo(s)}'));
+        if (carry) rows.add(BillRow(c.close >= 0 ? tr('sDue') : tr('sAdv'), inr(c.close.abs()), bold: true, line: true));
+        if (sv(s['note']).isNotEmpty) rows.add(BillRow(tr('note'), sv(s['note'])));
+        out.add(Section('milk', _billTitle('milk'), mLabel(m), _dash(app.svcName('milk')), buyer, rows));
       }
     }
     if (mods.contains('rent')) {
       for (final x in app.withBal(app.L('rent'), rentAmt)) {
         if (x.e['m'] != m) continue;
-        final lines = <String>['${tr('rentAmt')} ${inr(x.amt)}'];
-        if (carry && x.open != 0) lines.add('${x.open > 0 ? tr('sCarry') : tr('sAdv')}: ${inr(x.open.abs())}');
-        lines.add('${tr('sPaid')}: ${inr(nd(x.e['paid']))}${payInfo(x.e)}');
-        if (carry) lines.add('${x.close >= 0 ? tr('sDue') : tr('sAdv')}: ${inr(x.close.abs())}');
-        if (sv(x.e['note']).isNotEmpty) lines.add('${tr('note')}: ${x.e['note']}');
-        out.add(Section('rent', '${tr('rent')} · ${mLabel(m)} (${app.svcName('rent')})', lines));
+        final rows = <BillRow>[BillRow(tr('rent'), inr(x.amt), bold: true, line: true), ..._balanceRows(x, carry)];
+        out.add(Section('rent', _billTitle('rent'), mLabel(m), _dash(app.svcName('rent')), buyer, rows));
       }
     }
-    if (mods.contains('bijli')) {
-      for (final x in app.withBal(app.L('bijli'), bijliAmt)) {
-        if (x.e['m'] != m) continue;
-        final u = nd(x.e['cur']) - nd(x.e['last']);
-        final lines = <String>['${num2(nd(x.e['cur']))} − ${num2(nd(x.e['last']))} = ${num2(u)} ${tr('units')} × ₹${num2(nd(x.e['rate']))}'];
-        if (nd(x.e['adj']) != 0) lines.add('${tr('adj')}: ${nd(x.e['adj']) > 0 ? '+' : ''}${inr(nd(x.e['adj']))}');
-        lines.add('${tr('total')}: ${inr(x.amt)}');
-        if (carry && x.open != 0) lines.add('${x.open > 0 ? tr('sCarry') : tr('sAdv')}: ${inr(x.open.abs())}');
-        lines.add('${tr('sPaid')}: ${inr(nd(x.e['paid']))}${payInfo(x.e)}');
-        if (carry) lines.add('${x.close >= 0 ? tr('sDue') : tr('sAdv')}: ${inr(x.close.abs())}');
-        if (sv(x.e['note']).isNotEmpty) lines.add('${tr('note')}: ${x.e['note']}');
-        out.add(Section('bijli', '${tr('bijli')} · ${mLabel(m)}', lines));
-      }
+  }
+  if (mods.contains('bijli')) {
+    for (final x in app.bijliBal()) {
+      final rd = sv(x.e['rdate']);
+      if (rd.length < 7 || !months.contains(rd.substring(0, 7))) continue;
+      final ld = sv(x.e['ldate']);
+      final u = nd(x.e['cur']) - nd(x.e['last']);
+      final rows = <BillRow>[
+        BillRow(tr('lastR'), '${num2(nd(x.e['last']))}${ld.isEmpty ? '' : ' (${dLabel(ld)})'}'),
+        BillRow(tr('curR'), '${num2(nd(x.e['cur']))} (${dLabel(rd)})'),
+        BillRow(tr('units'), '${num2(u)} × ₹${num2(nd(x.e['rate']))}'),
+        if (nd(x.e['adj']) != 0) BillRow(tr('adj'), '${nd(x.e['adj']) > 0 ? '+' : ''}${inr(nd(x.e['adj']))}'),
+        BillRow(tr('total'), inr(x.amt), bold: true, line: true),
+        ..._balanceRows(x, carry),
+      ];
+      out.add(Section('bijli', _billTitle('bijli'), ld.isEmpty ? dLabel(rd) : '${dLabel(ld)} - ${dLabel(rd)}', _dash(app.svcName('elec')), buyer, rows));
     }
   }
   if (mods.contains('ghar')) {
     final items = app.L('groc').where((g) => months.contains(sv(g['d']).length >= 7 ? sv(g['d']).substring(0, 7) : '')).toList();
     final more = app.L('more');
     if (items.isNotEmpty || more.isNotEmpty) {
-      final lines = <String>[
-        for (final g in items) '${g['i']} (${g['s']}, ${dLabel(sv(g['d']))}): ${inr(nd(g['a']))}',
-        for (final x in more) '${x['n']}: ${inr(nd(x['a']))}',
-      ];
       double tot = 0;
+      final rows = <BillRow>[];
       for (final g in items) {
+        rows.add(BillRow('${g['i']} (${dLabel(sv(g['d']))})', inr(nd(g['a']))));
         tot += nd(g['a']);
       }
       for (final x in more) {
+        rows.add(BillRow(sv(x['n']), inr(nd(x['a']))));
         tot += nd(x['a']);
       }
-      lines.add('${tr('total')}: ${inr(tot)}');
-      out.add(Section('ghar', tr('ghar'), lines));
+      rows.add(BillRow(tr('total'), inr(tot), bold: true, line: true));
+      final shops = <String>{for (final g in items) sv(g['s'])}..removeWhere((e) => e.isEmpty);
+      out.add(Section('ghar', _billTitle('ghar'), _rangeLabel(months), _dash(shops.join(', ')), buyer, rows));
     }
   }
   if (mods.contains('loan')) {
     final act = app.activeLoans;
     if (act.isNotEmpty) {
       double tot = 0;
-      final lines = <String>[];
+      final rows = <BillRow>[];
+      final lenders = <String>{};
+      final cm = curM();
       for (final l in act) {
-        tot += nd(l['emi']);
-        lines.add('${l['name']} (${l['app']}${nd(l['amount']) > 0 ? ', ${inr(nd(l['amount']))}' : ''}): ${inr(nd(l['emi']))} · ${loanPaid(l)}/${l['total']} · ${tr('lastDue')}: ${dLabel(lastEmiDate(l))}');
+        if (sv(l['app']) != '-') lenders.add(sv(l['app']));
+        double due = 0;
+        for (var i = 0; i < instCount(l); i++) {
+          if (instDate(l, i).startsWith(cm)) due += instAmt(l, i);
+        }
+        tot += due;
+        if (isCredit(l)) {
+          rows.add(BillRow('${l['name']} (${tr('typeCredit')})', due > 0 ? inr(due) : '-', bold: true));
+          for (var i = 0; i < instCount(l); i++) {
+            if (instStatus(l, i) != 'paid' && instStatus(l, i) != 'lapsed') {
+              rows.add(BillRow('   ${tr('cycleDue')}', '${dLabel(instDate(l, i))} · ${inr(instAmt(l, i))}'));
+              break;
+            }
+          }
+        } else {
+          rows.add(BillRow('${l['name']}${nd(l['amount']) > 0 ? ' (${inr(nd(l['amount']))})' : ''}', due > 0 ? inr(due) : '-', bold: true));
+          rows.add(BillRow('   EMI ${loanPaid(l)}/${l['total']}', '${inr(nd(l['emi']))} · ${tr('lastDue')}: ${dLabel(lastEmiDate(l))}'));
+          if (nd(l['extra']) > 0) rows.add(BillRow('   ${tr('extraCharges').replaceAll(RegExp(r' \(.*\)'), '')}', inr(nd(l['extra']))));
+        }
       }
-      lines.add('${tr('monthEmi')}: ${inr(tot)}');
-      out.add(Section('loan', tr('loans'), lines));
+      rows.add(BillRow(tr('monthEmi'), inr(tot), bold: true, line: true));
+      out.add(Section('loan', _billTitle('loan'), mLabel(cm), _dash(lenders.join(', ')), buyer, rows));
     }
   }
   if (mods.contains('other')) {
     final o = app.L('others');
     if (o.isNotEmpty) {
-      final lines = <String>[];
+      final rows = <BillRow>[];
       for (final x in o) {
-        lines.add('${x['n']}: ${inr(nd(x['a']))}');
+        rows.add(BillRow(sv(x['n']), inr(nd(x['a'])), bold: true));
         for (final f in (x['f'] as List)) {
-          lines.add('   ${(f as List)[0]}: ${f[1]}');
+          rows.add(BillRow('   ${(f as List)[0]}', '${f[1]}'));
         }
       }
-      out.add(Section('other', tr('other'), lines));
+      out.add(Section('other', _billTitle('other'), _rangeLabel(months), '-', buyer, rows));
     }
   }
   return out;
@@ -118,19 +157,26 @@ List<Section> buildSections(Set<String> mods, List<String> months, bool carry) {
 
 String _rangeLabel(List<String> months) => months.length == 1 ? mLabel(months.first) : '${mLabel(months.first)} - ${mLabel(months.last)}';
 
+/// Plain text bill, also used for WhatsApp.
 String whatsappText(List<Section> secs, List<String> months) {
-  final b = StringBuffer('*ALADIN+*\n📅 ${_rangeLabel(months)}\n━━━━━━━━━━\n');
+  final b = StringBuffer();
   if (secs.isEmpty) b.writeln(tr('nothing'));
   for (var i = 0; i < secs.length; i++) {
     final s = secs[i];
-    b.writeln('${_emoji[s.module]} *${s.title}*');
-    for (final l in s.lines) {
-      b.writeln(l);
+    b.writeln('*${s.title.toUpperCase()}*');
+    b.writeln('${tr('period')}: ${s.period}');
+    b.writeln('${tr('vendorName')}: ${s.vendor}');
+    b.writeln('${tr('buyerName')}: ${s.buyer}');
+    b.writeln('──────────');
+    for (final r in s.rows) {
+      if (r.line) b.writeln('──────────');
+      b.writeln(r.value.isEmpty ? r.label : '${r.label}: ${r.value}');
     }
-    if (i < secs.length - 1) b.writeln('──────────');
+    b.writeln('──────────');
+    b.writeln('_$_brand_');
+    if (i < secs.length - 1) b.writeln('\n');
   }
-  b.write('━━━━━━━━━━\n_ALADIN+ · Tension Mukt Rho Janab, Aladin Hai Na_');
-  return b.toString();
+  return b.toString().trimRight();
 }
 
 Future<File> _tmp(String name) async {
@@ -158,96 +204,126 @@ Future<File> buildPdf(List<Section> secs, List<String> months) async {
     base = null;
   }
   final theme = base != null ? pw.ThemeData.withFont(base: base, bold: bold ?? base, fontFallback: dev != null ? [dev] : []) : pw.ThemeData.base();
-  String clean(String s) => base == null ? s.replaceAll('₹', 'Rs. ').replaceAll('−', '-').replaceAll('·', '-') : s;
+  String clean(String s) => base == null ? s.replaceAll('₹', 'Rs. ').replaceAll('−', '-').replaceAll('·', '-').replaceAll('×', 'x') : s;
   final indigo = PdfColor.fromInt(0xFF3B2FA0);
-  final gold = PdfColor.fromInt(0xFFF2A516);
   final doc = pw.Document(theme: theme);
-  doc.addPage(pw.MultiPage(
-    pageFormat: PdfPageFormat.a4,
-    margin: const pw.EdgeInsets.all(32),
-    footer: (c) => pw.Align(alignment: pw.Alignment.centerRight, child: pw.Text('ALADIN+ · ${c.pageNumber}/${c.pagesCount}', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600))),
-    build: (c) => [
-      pw.Container(
-        padding: const pw.EdgeInsets.all(16),
-        decoration: pw.BoxDecoration(color: indigo, borderRadius: pw.BorderRadius.all(pw.Radius.circular(12))),
-        child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          pw.Text('ALADIN+', style: pw.TextStyle(color: PdfColors.white, fontSize: 24, fontWeight: pw.FontWeight.bold)),
-          pw.SizedBox(height: 4),
-          pw.Text(clean(_rangeLabel(months)), style: const pw.TextStyle(color: PdfColors.white, fontSize: 12)),
-          pw.Text(clean(app.userName), style: const pw.TextStyle(color: PdfColors.grey300, fontSize: 10)),
+  pw.Widget kv(String l, String v, {bool b = false}) => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 3),
+        child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+          pw.Expanded(flex: 5, child: pw.Text(clean(l), style: pw.TextStyle(fontSize: 11.5, fontWeight: b ? pw.FontWeight.bold : pw.FontWeight.normal))),
+          pw.Expanded(flex: 5, child: pw.Text(clean(v), textAlign: pw.TextAlign.right, style: pw.TextStyle(fontSize: 11.5, fontWeight: b ? pw.FontWeight.bold : pw.FontWeight.normal))),
         ]),
-      ),
-      pw.SizedBox(height: 14),
-      if (secs.isEmpty) pw.Text(clean(tr('nothing'))),
-      for (final s in secs)
+      );
+  if (secs.isEmpty) {
+    doc.addPage(pw.Page(build: (c) => pw.Text(clean(tr('nothing')))));
+  }
+  for (final s in secs) {
+    doc.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.all(36),
+      footer: (c) => pw.Center(child: pw.Text(clean(_brand), style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600))),
+      build: (c) => [
+        pw.Text(clean(s.title), style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold, color: indigo)),
+        pw.Container(height: 2, color: indigo, margin: const pw.EdgeInsets.only(top: 6, bottom: 12)),
+        kv(tr('vendorName'), s.vendor),
+        kv(tr('buyerName'), s.buyer),
+        kv(tr('period'), s.period),
+        pw.SizedBox(height: 8),
         pw.Container(
-          margin: const pw.EdgeInsets.only(bottom: 12),
           padding: const pw.EdgeInsets.all(12),
-          decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey400), borderRadius: pw.BorderRadius.all(pw.Radius.circular(10))),
-          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Text(clean(s.title), style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: indigo)),
-            pw.Container(height: 2, width: 36, color: gold, margin: const pw.EdgeInsets.symmetric(vertical: 6)),
-            for (final l in s.lines) pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 2), child: pw.Text(clean(l), style: const pw.TextStyle(fontSize: 11))),
+          decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey500)),
+          child: pw.Column(children: [
+            for (final r in s.rows) ...[
+              if (r.line) pw.Divider(color: PdfColors.grey400, height: 8),
+              kv(r.label, r.value, b: r.bold),
+            ],
           ]),
         ),
-      pw.SizedBox(height: 8),
-      pw.Text('Tension Mukt Rho Janab, Aladin Hai Na', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
-    ],
-  ));
+      ],
+    ));
+  }
   final f = await _tmp('ALADIN_bill_${_stamp()}.pdf');
   return f.writeAsBytes(await doc.save());
 }
 
 Future<File> buildPng(List<Section> secs, List<String> months) async {
-  const w = 1080.0, pad0 = 48.0;
-  TextPainter tp(String s, double size, Color c, {FontWeight fw = FontWeight.w400}) =>
-      TextPainter(text: TextSpan(text: s, style: TextStyle(fontSize: size, color: c, fontWeight: fw, height: 1.35)), textDirection: TextDirection.ltr)..layout(maxWidth: w - pad0 * 4);
-  final head1 = tp('ALADIN+', 56, Colors.white, fw: FontWeight.w800);
-  final head2 = tp(_rangeLabel(months), 30, Colors.white);
-  final head3 = tp(app.userName, 24, const Color(0xFFD9D4FF));
-  final blocks = <List<TextPainter>>[];
-  for (final s in secs) {
-    blocks.add([tp(s.title, 34, Brand.indigo, fw: FontWeight.w800), for (final l in s.lines) tp(l, 28, const Color(0xFF1C1B2E))]);
+  const w = 1080.0, m0 = 56.0;
+  TextPainter tp(String s, double size, Color c, {FontWeight fw = FontWeight.w400, double? maxW, TextAlign al = TextAlign.left}) =>
+      TextPainter(text: TextSpan(text: s, style: TextStyle(fontSize: size, color: c, fontWeight: fw, height: 1.3)), textDirection: TextDirection.ltr, textAlign: al)..layout(maxWidth: maxW ?? w - m0 * 2);
+  const ink = Color(0xFF1C1B2E), grey = Color(0xFF6B6A80);
+  final list = secs.isEmpty ? [Section('', tr('nothing'), '', '-', app.userName, [])] : secs;
+
+  // measure
+  final heights = <double>[];
+  final painters = <List<List<TextPainter>>>[];
+  for (final s in list) {
+    final head = <TextPainter>[tp(s.title, 52, Brand.indigo, fw: FontWeight.w800)];
+    final info = [
+      [tp('${tr('vendorName')}', 26, grey, maxW: 300), tp(s.vendor, 26, ink, fw: FontWeight.w600, maxW: w - m0 * 2 - 320)],
+      [tp('${tr('buyerName')}', 26, grey, maxW: 300), tp(s.buyer, 26, ink, fw: FontWeight.w600, maxW: w - m0 * 2 - 320)],
+      if (s.period.isNotEmpty) [tp(tr('period'), 26, grey, maxW: 300), tp(s.period, 26, ink, fw: FontWeight.w600, maxW: w - m0 * 2 - 320)],
+    ];
+    final rows = [
+      for (final r in s.rows) [tp(r.label, 27, ink, fw: r.bold ? FontWeight.w800 : FontWeight.w400, maxW: 500), tp(r.value, 27, ink, fw: r.bold ? FontWeight.w800 : FontWeight.w500, maxW: 420, al: TextAlign.right)],
+    ];
+    final foot = tp(_brand, 20, grey, maxW: w - m0 * 2, al: TextAlign.center);
+    painters.add([head, ...info, ...rows, [foot]]);
+    var h = 40 + head.first.height + 24;
+    for (final r in info) {
+      h += (r[0].height > r[1].height ? r[0].height : r[1].height) + 8;
+    }
+    h += 24;
+    for (final r in rows) {
+      h += (r[0].height > r[1].height ? r[0].height : r[1].height) + 12 + (s.rows[rows.indexOf(r)].line ? 14 : 0);
+    }
+    h += 30 + foot.height + 40;
+    heights.add(h);
   }
-  final headH = 40 + head1.height + head2.height + head3.height + 40;
-  double total = headH + 30;
-  for (final b in blocks) {
-    total += 36 + b.fold<double>(0, (a, t) => a + t.height + 8) + 24 + 18;
-  }
-  final foot = tp('Tension Mukt Rho Janab, Aladin Hai Na', 22, const Color(0xFF6B6A80));
-  total += foot.height + 40;
+  final total = heights.fold<double>(0, (a, b) => a + b);
   final rec = ui.PictureRecorder();
   final cv = Canvas(rec, Rect.fromLTWH(0, 0, w, total));
-  cv.drawRect(Rect.fromLTWH(0, 0, w, total), Paint()..color = const Color(0xFFF4F3F8));
-  cv.drawRRect(
-      RRect.fromRectAndCorners(Rect.fromLTWH(0, 0, w, headH), bottomLeft: const Radius.circular(48), bottomRight: const Radius.circular(48)),
-      Paint()..shader = const LinearGradient(colors: [Color(0xFF2A1F86), Color(0xFF5B4BE0)]).createShader(Rect.fromLTWH(0, 0, w, headH)));
-  var y = 40.0;
-  head1.paint(cv, Offset(pad0 * 2, y));
-  y += head1.height;
-  head2.paint(cv, Offset(pad0 * 2, y));
-  y += head2.height;
-  head3.paint(cv, Offset(pad0 * 2, y));
-  y = headH + 30;
-  for (final b in blocks) {
-    final bh = 36 + b.fold<double>(0, (a, t) => a + t.height + 8) + 24;
-    cv.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(pad0, y, w - pad0 * 2, bh), const Radius.circular(28)), Paint()..color = Colors.white);
-    cv.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(pad0, y, w - pad0 * 2, bh), const Radius.circular(28)), Paint()
+  var y0 = 0.0;
+  for (var k = 0; k < list.length; k++) {
+    final s = list[k];
+    final ps = painters[k];
+    final h = heights[k];
+    cv.drawRect(Rect.fromLTWH(0, y0, w, h), Paint()..color = Colors.white);
+    var y = y0 + 40;
+    final head = ps[0][0];
+    head.paint(cv, Offset(m0, y));
+    y += head.height + 8;
+    cv.drawRect(Rect.fromLTWH(m0, y, w - m0 * 2, 4), Paint()..color = Brand.indigo);
+    y += 16;
+    final infoN = s.period.isNotEmpty ? 3 : 2;
+    for (var i = 0; i < infoN; i++) {
+      final r = ps[1 + i];
+      r[0].paint(cv, Offset(m0, y));
+      r[1].paint(cv, Offset(m0 + 320, y));
+      y += (r[0].height > r[1].height ? r[0].height : r[1].height) + 8;
+    }
+    y += 12;
+    final boxTop = y;
+    y += 16;
+    for (var i = 0; i < s.rows.length; i++) {
+      final r = ps[1 + infoN + i];
+      if (s.rows[i].line) {
+        cv.drawLine(Offset(m0 + 20, y), Offset(w - m0 - 20, y), Paint()..color = const Color(0xFFCFCDDD));
+        y += 14;
+      }
+      r[0].paint(cv, Offset(m0 + 20, y));
+      r[1].paint(cv, Offset(w - m0 - 20 - 420, y));
+      y += (r[0].height > r[1].height ? r[0].height : r[1].height) + 12;
+    }
+    y += 4;
+    cv.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(m0, boxTop, w - m0 * 2, y - boxTop), const Radius.circular(14)), Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
-      ..color = const Color(0xFFE4E2EE));
-    var yy = y + 28;
-    for (var i = 0; i < b.length; i++) {
-      b[i].paint(cv, Offset(pad0 * 2, yy));
-      yy += b[i].height + 8;
-      if (i == 0) {
-        cv.drawRect(Rect.fromLTWH(pad0 * 2, yy - 4, 70, 5), Paint()..color = Brand.gold);
-        yy += 8;
-      }
-    }
-    y += bh + 18;
+      ..color = const Color(0xFFB9B6CC));
+    final foot = ps.last[0];
+    foot.paint(cv, Offset(m0, y + 30));
+    if (k < list.length - 1) cv.drawRect(Rect.fromLTWH(0, y0 + h - 10, w, 10), Paint()..color = const Color(0xFFE4E2EE));
+    y0 += h;
   }
-  foot.paint(cv, Offset((w - foot.width) / 2, y + 10));
   final img = await rec.endRecording().toImage(w.toInt(), total.ceil());
   final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
   final f = await _tmp('ALADIN_bill_${_stamp()}.png');

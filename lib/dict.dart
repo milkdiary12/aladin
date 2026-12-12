@@ -126,7 +126,7 @@ const Map<String, List<String>> kDict = {
   "all": ["All", "सब"],
   "office": ["Office", "ऑफिस"],
   "room": ["Room", "कमरा"],
-  "studySub": ["Hours, plan, vacancies and exams", "घंटे, प्लान, वैकेंसी और परीक्षा"],
+  "studySub": ["Vacancies and exam info", "वैकेंसी और परीक्षा जानकारी"],
   "spent": ["Spent", "खर्च"],
   "applied": ["Applied", "भरे"],
   "given": ["Given", "दिए"],

@@ -82,20 +82,23 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<Map<String, String>> _studyItems() {
     final items = <Map<String, String>>[];
-    final ex = app.SL('ex').where((e) => e['state'] == 'up' && sv(e['date']).isNotEmpty).toList()..sort((a, b) => sv(a['date']).compareTo(sv(b['date'])));
+    final vac = app.SL('vac');
+    final ex = vac.where((v) => v['filled'] == true && v['paid'] == true && sv(v['examDate']).isNotEmpty && dleft(sv(v['examDate'])) >= 0).toList()..sort((a, b) => sv(a['examDate']).compareTo(sv(b['examDate'])));
     for (final e in ex) {
-      items.add({'n': sv(e['name']), 'tag': 'exam', 'sub': '${dLabel(sv(e['date']))} · ${dleft(sv(e['date']))} ${tr('daysLeft')}'});
+      items.add({'n': sv(e['name']), 'tag': 'exam', 'sub': '${dLabel(sv(e['examDate']))} · ${dleft(sv(e['examDate']))} ${tr('daysLeft')}'});
     }
-    for (final v in app.SL('vac')) {
+    String lastIn(Map<String, dynamic> v) => sv(v['last']).isEmpty ? '' : '${tr('lastIn')} ${dleft(sv(v['last']))} ${tr('days')}';
+    for (final v in vac) {
       if (v['filled'] != true) {
-        items.add({'n': sv(v['name']), 'tag': 'fill', 'sub': '${tr('lastIn')} ${dleft(sv(v['last']))} ${tr('days')}'});
+        items.add({'n': sv(v['name']), 'tag': 'fill', 'sub': lastIn(v)});
+      } else if (v['paid'] != true) {
+        items.add({'n': sv(v['name']), 'tag': 'fee', 'sub': '${lastIn(v)} · ${inr(nd(v['fee']))}'});
       }
+      final fresh = ((v['updates'] as List?) ?? []).where((u) => (u as Map)['seen'] != true).length;
+      if (fresh > 0) items.add({'n': sv(v['name']), 'tag': 'upd', 'sub': '$fresh ${tr('updNew')}'});
     }
-    for (final v in app.SL('vac')) {
-      if (v['filled'] == true && v['paid'] != true) {
-        items.add({'n': sv(v['name']), 'tag': 'fee', 'sub': '${tr('lastIn')} ${dleft(sv(v['last']))} ${tr('days')} · ${inr(nd(v['fee']))}'});
-      }
-    }
+    final pend = (app.study['pending'] as List).length;
+    if (pend > 0) items.add({'n': tr('pending'), 'tag': 'pend', 'sub': '$pend ${tr('newFound')}'});
     return items;
   }
 
@@ -202,7 +205,7 @@ class _HomeScreenState extends State<HomeScreen> {
               _icon(Icons.school_rounded),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(s['n']!, style: const TextStyle(fontWeight: FontWeight.w600)), Text(s['sub']!, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))])),
-              tagChip(tr(s['tag'] == 'exam' ? 'examTag' : s['tag'] == 'fill' ? 'homeFill' : 'homeFee'), s['tag'] == 'exam' ? 'upcoming' : 'gold'),
+              tagChip(tr(const {'exam': 'examTag', 'fill': 'homeFill', 'fee': 'homeFee', 'upd': 'updNew', 'pend': 'vacancies'}[s['tag']] ?? 'examTag'), s['tag'] == 'exam' || s['tag'] == 'upd' ? 'upcoming' : 'gold'),
             ])),
       const SizedBox(height: 20),
     ]);
@@ -229,27 +232,27 @@ class _HomeScreenState extends State<HomeScreen> {
             Expanded(child: Text('${tr('payYourEmi')} · ${sv(l['name'])}', style: const TextStyle(fontWeight: FontWeight.w800))),
           ]),
           const SizedBox(height: 2),
-          Text('${dLabel(emiDateOf(l, i))} · ${inr(nd(l['emi']))} · ${instLabel(st)}${p.length > 1 ? ' · ${p.length} ${tr('emisPending')}' : ''}', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+          Text('${dLabel(instDate(l, i))} · ${instAmt(l, i) > 0 ? inr(instAmt(l, i)) : '-'} · ${instLabel(st)}${p.length > 1 ? ' · ${p.length} ${tr('emisPending')}' : ''}', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
           const SizedBox(height: 8),
           Wrap(spacing: 6, runSpacing: 6, children: [
             FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: Brand.paid, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
                 onPressed: () {
-                  marksOf(l)['$i'] = 'paid';
+                  markInst(l, i, 'paid');
                   app.changed();
                 },
                 child: Text(tr('paid'))),
             OutlinedButton(
                 style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
                 onPressed: () {
-                  marksOf(l)['$i'] = 'notyet';
+                  markInst(l, i, 'notyet');
                   app.changed();
                 },
                 child: Text(tr('notYet'))),
             OutlinedButton(
                 style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
                 onPressed: () {
-                  marksOf(l)['$i'] = 'lapsed';
+                  markInst(l, i, 'lapsed');
                   app.changed();
                 },
                 child: Text(tr('lapsed'))),

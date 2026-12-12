@@ -23,11 +23,13 @@ class _RentScreenState extends State<RentScreen> {
   String month = curM();
   late final base = TextEditingController(text: nd(app.db['rentBase']) > 0 ? num2(nd(app.db['rentBase'])) : '');
   final amt = TextEditingController();
-  final paid = TextEditingController();
+  final part = TextEditingController();
   final utr = TextEditingController();
   final note = TextEditingController();
   String date = todayS();
   String mode = 'online';
+  String choice = 'no';
+  bool touched = false; // adjustment preview shows only while an entry is being made
 
   @override
   void initState() {
@@ -39,31 +41,42 @@ class _RentScreenState extends State<RentScreen> {
     final rows = [...app.L('rent')]..sort((a, b) => sv(a['m']).compareTo(sv(b['m'])));
     month = rows.isEmpty ? curM() : addM(sv(rows.last['m']), 1);
     final b = nd(app.db['rentBase']);
-    amt.text = b > 0 ? num2(b) : (rows.isEmpty ? '' : num2(nd(rows.last['rent'])));
-    paid.clear();
+    amt.text = b > 0 ? num2(b) : '';
+    part.clear();
     utr.clear();
     note.clear();
     date = todayS();
     mode = 'online';
+    choice = 'no';
+    touched = false;
+  }
+
+  double get _open {
+    final others = app.withBal(app.L('rent').where((r) => r['m'] != month).toList(), rentAmt);
+    return _openBefore(others, month);
   }
 
   void _loadMonth(String m) {
     final ex = app.L('rent').where((r) => r['m'] == m).toList();
+    touched = true;
     if (ex.isNotEmpty) {
       final e = ex.first;
       amt.text = num2(nd(e['rent']));
-      paid.text = num2(nd(e['paid']));
       note.text = sv(e['note']);
-      date = sv(e['date']);
+      date = sv(e['date']).isEmpty ? todayS() : sv(e['date']);
       mode = sv(e['mode']).isEmpty ? 'online' : sv(e['mode']);
       utr.text = sv(e['utr']);
+      final due = _open + nd(e['rent']);
+      choice = choiceOf(e, due);
+      part.text = choice == 'part' ? num2(nd(e['paid'])) : '';
     } else {
       final b = nd(app.db['rentBase']);
-      amt.text = b > 0 ? num2(b) : amt.text;
-      paid.clear();
+      amt.text = b > 0 ? num2(b) : '';
+      part.clear();
       utr.clear();
       note.clear();
       date = todayS();
+      choice = 'no';
     }
   }
 
@@ -72,13 +85,15 @@ class _RentScreenState extends State<RentScreen> {
       toast(context, tr('fillAll'));
       return;
     }
+    final bill = double.tryParse(amt.text) ?? 0;
+    final paid = paidFor(choice, _open + bill, part);
     final row = {
       'm': month,
-      'rent': double.tryParse(amt.text) ?? 0,
-      'paid': double.tryParse(paid.text) ?? 0,
-      'date': date,
-      'mode': mode,
-      'utr': mode == 'cash' ? '' : utr.text.trim(),
+      'rent': bill,
+      'paid': paid,
+      'date': paid > 0 ? date : '',
+      'mode': paid > 0 ? mode : '',
+      'utr': paid > 0 && mode != 'cash' ? utr.text.trim() : '',
       'note': note.text.trim(),
     };
     final list = app.db['rent'] as List;
@@ -95,12 +110,10 @@ class _RentScreenState extends State<RentScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final allRows = app.withBal(app.L('rent'), rentAmt);
-    final items = allRows.reversed.toList();
-    final others = app.withBal(app.L('rent').where((r) => r['m'] != month).toList(), rentAmt);
-    final open = _openBefore(others, month);
+    final items = app.withBal(app.L('rent'), rentAmt).reversed.toList();
+    final open = _open;
     final bill = double.tryParse(amt.text) ?? 0;
-    final pd = double.tryParse(paid.text) ?? 0;
+    final pd = paidFor(choice, open + bill, part);
     return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
       pageTop(context, tr('rent'), sub: '${tr('landlord')}: ${app.svcName('rent')}', trailing: OutlinedButton(onPressed: () => showExport(context, 'rent'), child: Text(tr('export')))),
       card(context,
@@ -109,7 +122,7 @@ class _RentScreenState extends State<RentScreen> {
             field(base, tr('rentAmt'), type: numType, onChanged: (v) {
               app.db['rentBase'] = double.tryParse(v) ?? 0;
               app.changed();
-              if (app.L('rent').every((r) => r['m'] != month)) setState(() => amt.text = v);
+              if (app.L('rent').every((r) => r['m'] != month) && !touched) setState(() => amt.text = v);
             }),
             const SizedBox(height: 6),
             Text(tr('stdRentHelp'), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
@@ -120,17 +133,24 @@ class _RentScreenState extends State<RentScreen> {
             row2(MonthDropdown(label: tr('month'), value: month, onChanged: (v) => setState(() {
                   month = v;
                   _loadMonth(v);
-                })), field(amt, tr('rentAmt'), type: numType, onChanged: (_) => setState(() {}))),
+                })), field(amt, tr('rentAmt'), type: numType, onChanged: (_) => setState(() => touched = true))),
             gap,
-            row2(field(paid, tr('paidAmt'), type: numType, onChanged: (_) => setState(() {})), DateField(label: tr('payDate'), value: date, onChanged: (v) => setState(() => date = v))),
+            payChooser(context, choice, open + bill, (v) => setState(() {
+                  choice = v;
+                  touched = true;
+                }), part, onPart: (_) => setState(() => touched = true)),
+            if (choice != 'no') ...[
+              gap,
+              row2(DateField(label: tr('payDate'), value: date, onChanged: (v) => setState(() => date = v)), const SizedBox()),
+              gap,
+              payMethodRow(mode, utr, (m) => setState(() {
+                    mode = m;
+                    if (m == 'cash') utr.clear();
+                  }), (_) {}),
+            ],
             gap,
-            payMethodRow(mode, utr, (m) => setState(() {
-                  mode = m;
-                  if (m == 'cash') utr.clear();
-                }), (_) {}),
-            gap,
-            field(note, tr('note'), lines: 2),
-            adjustCard(context, open, bill, pd),
+            field(note, tr('note'), lines: 2, onChanged: (_) => touched = true),
+            if (touched) adjustCard(context, open, bill, pd),
             gap,
             SizedBox(width: double.infinity, child: FilledButton(onPressed: _save, child: Text(tr('saveMonth')))),
           ])),
@@ -177,124 +197,145 @@ class _BijliScreenState extends State<BijliScreen> {
   String ldate = ''; // date of the previous reading
   final last = TextEditingController();
   final cur = TextEditingController();
-  final rate = TextEditingController(text: '7.5');
-  final adj = TextEditingController(text: '0');
-  final paid = TextEditingController(text: '0');
+  final rate = TextEditingController();
+  final adj = TextEditingController();
+  final part = TextEditingController();
   final utr = TextEditingController();
   final note = TextEditingController();
   String payDate = todayS();
   String mode = 'online';
+  String choice = 'no';
   bool lastLocked = false;
-
-  String get month => rdate.substring(0, 7);
+  bool touched = false;
+  int? editId;
 
   @override
   void initState() {
     super.initState();
-    _prefill();
+    _fresh();
   }
 
-  List<Map<String, dynamic>> _sorted() => [...app.L('bijli')]..sort((a, b) => sv(a['m']).compareTo(sv(b['m'])));
+  List<Map<String, dynamic>> _sorted() => [...app.L('bijli')]..sort((a, b) => sv(a['rdate']).compareTo(sv(b['rdate'])));
 
-  /// Fill the form for the month of the chosen reading date. If an entry exists it is loaded for editing,
-  /// otherwise the previous reading and its date come from the last saved month.
-  void _prefill() {
+  /// Empty form. The previous reading and its date come from the most recent saved bill.
+  void _fresh({String? keepRate}) {
     final rows = _sorted();
-    final ex = rows.where((r) => r['m'] == month).toList();
-    final prev = rows.where((r) => sv(r['m']).compareTo(month) < 0).toList();
-    if (ex.isNotEmpty) {
-      final e = ex.first;
-      last.text = num2(nd(e['last']));
-      ldate = sv(e['ldate']);
-      cur.text = num2(nd(e['cur']));
-      rate.text = num2(nd(e['rate']));
-      adj.text = num2(nd(e['adj']));
-      paid.text = num2(nd(e['paid']));
-      payDate = sv(e['date']).isEmpty ? todayS() : sv(e['date']);
-      mode = sv(e['mode']).isEmpty ? 'online' : sv(e['mode']);
-      utr.text = sv(e['utr']);
-      note.text = sv(e['note']);
+    editId = null;
+    touched = false;
+    rdate = todayS();
+    cur.clear();
+    adj.clear();
+    part.clear();
+    utr.clear();
+    note.clear();
+    payDate = todayS();
+    mode = 'online';
+    choice = 'no';
+    if (rows.isNotEmpty) {
+      last.text = num2(nd(rows.last['cur']));
+      ldate = sv(rows.last['rdate']);
+      rate.text = keepRate ?? num2(nd(rows.last['rate']));
+      lastLocked = true;
     } else {
-      if (prev.isNotEmpty) {
-        last.text = num2(nd(prev.last['cur']));
-        ldate = sv(prev.last['rdate']);
-        rate.text = num2(nd(prev.last['rate']));
-      } else {
-        last.clear();
-        ldate = '';
-      }
-      cur.clear();
-      adj.text = '0';
-      paid.text = '0';
-      utr.clear();
-      note.clear();
-      payDate = todayS();
-      mode = 'online';
+      last.clear();
+      ldate = '';
+      rate.clear();
+      lastLocked = false;
     }
-    lastLocked = prev.isNotEmpty;
+  }
+
+  double get _open {
+    final others = app.withBal(app.L('bijli').where((x) => x['id'] != editId).toList(), bijliAmt, sortKey: 'rdate');
+    double open = 0;
+    for (final r in others) {
+      if (sv(r.e['rdate']).compareTo(rdate) <= 0) open = r.close;
+    }
+    return open;
+  }
+
+  double get _bill {
+    final l = double.tryParse(last.text) ?? 0, c = double.tryParse(cur.text) ?? 0, r = double.tryParse(rate.text) ?? 0, a = double.tryParse(adj.text) ?? 0;
+    return (c - l > 0 ? c - l : 0) * r + a;
   }
 
   void _loadEntry(Map<String, dynamic> e) {
-    rdate = sv(e['rdate']).isEmpty ? '${e['m']}-01' : sv(e['rdate']);
-    _prefill();
+    editId = ni(e['id']);
+    touched = true;
+    rdate = sv(e['rdate']);
+    ldate = sv(e['ldate']);
+    last.text = num2(nd(e['last']));
+    cur.text = num2(nd(e['cur']));
+    rate.text = num2(nd(e['rate']));
+    adj.text = nd(e['adj']) == 0 ? '' : num2(nd(e['adj']));
+    note.text = sv(e['note']);
+    payDate = sv(e['date']).isEmpty ? todayS() : sv(e['date']);
+    mode = sv(e['mode']).isEmpty ? 'online' : sv(e['mode']);
+    utr.text = sv(e['utr']);
+    lastLocked = false;
+    final due = _open + bijliAmt(e);
+    choice = choiceOf(e, due);
+    part.text = choice == 'part' ? num2(nd(e['paid'])) : '';
   }
 
   void _save() {
-    if (cur.text.isEmpty || last.text.isEmpty) {
+    if (cur.text.isEmpty || last.text.isEmpty || rdate.isEmpty) {
       toast(context, tr('fillAll'));
       return;
     }
-    final row = {
-      'm': month,
+    if (ldate.isNotEmpty && ldate.compareTo(rdate) > 0) {
+      toast(context, tr('fillAll'));
+      return;
+    }
+    final paid = paidFor(choice, _open + _bill, part);
+    final row = <String, dynamic>{
+      'id': editId ?? DateTime.now().millisecondsSinceEpoch,
+      'm': rdate.substring(0, 7),
       'last': double.tryParse(last.text) ?? 0,
       'ldate': ldate,
       'cur': double.tryParse(cur.text) ?? 0,
       'rdate': rdate,
       'rate': double.tryParse(rate.text) ?? 0,
       'adj': double.tryParse(adj.text) ?? 0,
-      'paid': double.tryParse(paid.text) ?? 0,
-      'date': payDate,
-      'mode': mode,
-      'utr': mode == 'cash' ? '' : utr.text.trim(),
+      'paid': paid,
+      'date': paid > 0 ? payDate : '',
+      'mode': paid > 0 ? mode : '',
+      'utr': paid > 0 && mode != 'cash' ? utr.text.trim() : '',
       'note': note.text.trim(),
     };
     final list = app.db['bijli'] as List;
-    final i = list.indexWhere((r) => (r as Map)['m'] == month);
-    if (i >= 0) {
+    final i = list.indexWhere((r) => (r as Map)['id'] == editId);
+    if (editId != null && i >= 0) {
       list[i] = row;
     } else {
       list.add(row);
     }
     app.changed();
     toast(context, tr('saved'));
-    setState(() {
-      rdate = todayS();
-      _prefill();
-    });
+    setState(() => _fresh(keepRate: rate.text));
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final l = double.tryParse(last.text) ?? 0, c = double.tryParse(cur.text) ?? 0, r = double.tryParse(rate.text) ?? 0, a = double.tryParse(adj.text) ?? 0;
-    final units = c - l > 0 ? c - l : 0.0;
-    final bill = units * r + a;
-    final others = app.withBal(app.L('bijli').where((x) => x['m'] != month).toList(), bijliAmt);
-    final open = _openBefore(others, month);
-    final items = app.withBal(app.L('bijli'), bijliAmt).reversed.toList();
-    final days = (ldate.isNotEmpty) ? parseD(rdate).difference(parseD(ldate)).inDays : null;
+    final r = double.tryParse(rate.text) ?? 0, a = double.tryParse(adj.text) ?? 0;
+    final units = (double.tryParse(cur.text) ?? 0) - (double.tryParse(last.text) ?? 0);
+    final u = units > 0 ? units : 0.0;
+    final open = _open, bill = _bill;
+    final items = app.bijliBal().reversed.toList();
+    final days = ldate.isNotEmpty && rdate.isNotEmpty ? parseD(rdate).difference(parseD(ldate)).inDays : null;
+    void t() => setState(() => touched = true);
 
     return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
       pageTop(context, tr('bijli'), sub: tr('bijliSub'), trailing: OutlinedButton(onPressed: () => showExport(context, 'bijli'), child: Text(tr('export')))),
       card(context,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            stitle(tr('addReading')),
+            stitle(editId == null ? tr('addReading') : tr('editEntry')),
             DateField(label: tr('readDate'), value: rdate, onChanged: (v) => setState(() {
                   rdate = v;
-                  _prefill();
+                  touched = true;
                 })),
             gap,
-            field(cur, tr('curR'), type: numType, onChanged: (_) => setState(() {})),
+            field(cur, tr('curR'), type: numType, onChanged: (_) => t()),
             gap,
             if (lastLocked)
               Container(
@@ -304,31 +345,47 @@ class _BijliScreenState extends State<BijliScreen> {
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(tr('lastAuto'), style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
                     Text('${last.text}${ldate.isEmpty ? '' : '  ·  ${dLabel(ldate)}'}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                    if (days != null) Text('$days ${tr('days')}', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                    if (days != null && days >= 0) Text('$days ${tr('days')}', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
                   ])),
                   TextButton(onPressed: () => setState(() => lastLocked = false), child: Text(tr('change'))),
                 ]),
               )
             else
-              row2(field(last, tr('lastR'), type: numType, onChanged: (_) => setState(() {})), DateField(label: tr('lastReadDate'), value: ldate, onChanged: (v) => setState(() => ldate = v))),
+              row2(field(last, tr('lastR'), type: numType, onChanged: (_) => t()), DateField(label: tr('lastReadDate'), value: ldate, onChanged: (v) => setState(() {
+                    ldate = v;
+                    touched = true;
+                  }))),
             gap,
-            row2(field(rate, tr('rateU'), type: numType, onChanged: (_) => setState(() {})), field(adj, tr('adj'), type: numType, onChanged: (_) => setState(() {}))),
+            row2(field(rate, tr('rateU'), type: numType, onChanged: (_) => t()), field(adj, tr('adj'), type: const TextInputType.numberWithOptions(decimal: true, signed: true), onChanged: (_) => t())),
             gap,
-            row2(field(paid, tr('paidAmt'), type: numType, onChanged: (_) => setState(() {})), DateField(label: tr('payDate'), value: payDate, onChanged: (v) => setState(() => payDate = v))),
+            payChooser(context, choice, open + bill, (v) => setState(() {
+                  choice = v;
+                  touched = true;
+                }), part, onPart: (_) => t()),
+            if (choice != 'no') ...[
+              gap,
+              row2(DateField(label: tr('payDate'), value: payDate, onChanged: (v) => setState(() => payDate = v)), const SizedBox()),
+              gap,
+              payMethodRow(mode, utr, (m) => setState(() {
+                    mode = m;
+                    if (m == 'cash') utr.clear();
+                  }), (_) {}),
+            ],
             gap,
-            payMethodRow(mode, utr, (m) => setState(() {
-                  mode = m;
-                  if (m == 'cash') utr.clear();
-                }), (_) {}),
+            field(note, tr('note'), onChanged: (_) => touched = true),
+            if (touched) ...[
+              const SizedBox(height: 10),
+              Text('${num2(u)} ${tr('units')} × ₹${num2(r)} ${a == 0 ? '' : (a > 0 ? '+' : '−')} ${a == 0 ? '' : '₹${num2(a.abs())}'} = ${inr(bill)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              adjustCard(context, open, bill, paidFor(choice, open + bill, part)),
+            ],
             gap,
-            field(note, tr('note')),
-            const SizedBox(height: 10),
-            Text('${num2(units)} ${tr('units')} × ₹${num2(r)} ${a == 0 ? '' : (a > 0 ? '+' : '−')} ${a == 0 ? '' : '₹${num2(a.abs())}'} = ${inr(bill)}', style: const TextStyle(fontWeight: FontWeight.w700)),
-            adjustCard(context, open, bill, double.tryParse(paid.text) ?? 0),
-            const SizedBox(height: 6),
-            Text(tr('autoLast'), style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-            gap,
-            SizedBox(width: double.infinity, child: FilledButton(onPressed: _save, child: Text(tr('saveMonth')))),
+            Row(children: [
+              if (editId != null) ...[
+                OutlinedButton(onPressed: () => setState(() => _fresh(keepRate: rate.text)), child: Text(tr('cancel'))),
+                const SizedBox(width: 10),
+              ],
+              Expanded(child: FilledButton(onPressed: _save, child: Text(tr('saveMonth')))),
+            ]),
           ])),
       sectionRow(context, tr('monthRecords')),
       if (items.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Center(child: Text(tr('nothing')))),
@@ -341,22 +398,20 @@ class _BijliScreenState extends State<BijliScreen> {
     final e = x.e;
     final u = nd(e['cur']) - nd(e['last']);
     final ld = sv(e['ldate']), rd = sv(e['rdate']);
-    final span = ld.isNotEmpty && rd.isNotEmpty ? '${dLabel(ld)} → ${dLabel(rd)} (${parseD(rd).difference(parseD(ld)).inDays} ${tr('days')})' : (rd.isNotEmpty ? dLabel(rd) : '');
+    final title = ld.isNotEmpty ? '${dLabel(ld)} → ${dLabel(rd)}' : dLabel(rd);
+    final span = ld.isNotEmpty ? '${parseD(rd).difference(parseD(ld)).inDays} ${tr('days')}' : '';
     return card(context,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text(mLabel(sv(e['m'])), style: const TextStyle(fontWeight: FontWeight.w800))),
+            Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800))),
             IconButton(icon: const Icon(Icons.edit_outlined, size: 20), onPressed: () => setState(() => _loadEntry(e))),
             IconButton(
                 icon: const Icon(Icons.delete_outline, size: 20, color: Brand.miss),
                 onPressed: () async {
                   if (await confirmDelete(context)) {
-                    (app.db['bijli'] as List).removeWhere((r) => (r as Map)['m'] == e['m']);
+                    (app.db['bijli'] as List).removeWhere((r) => (r as Map)['id'] == e['id']);
                     app.changed();
-                    setState(() {
-                      rdate = todayS();
-                      _prefill();
-                    });
+                    setState(() => _fresh(keepRate: rate.text));
                     if (mounted) toast(context, tr('deletedT'));
                   }
                 }),

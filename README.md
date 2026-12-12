@@ -41,3 +41,8 @@ flutter run
 - Backup abhi ek file banata hai jo share sheet se Google Drive me save hoti hai. Apne aap Drive sync ke liye Google Cloud OAuth setup alag se karna padega.
 - Reminder abhi date ke roop me save hota hai. Phone notification ke liye `flutter_local_notifications` baad me jodna hai.
 - PDF export pehli baar internet se Noto font laata hai (Hindi aur rupee symbol ke liye). Bina internet ke sadha font use hota hai.
+
+## Notes on Study and bills
+- Study has two parts: Vacancies and Exam info. Vacancies are read from sarkariresult.com only (https, read-only, allow-listed host, size and time limits). Every found vacancy waits for Approve or Reject.
+- Updates (admit card, result, answer key) are checked when the Study screen opens and on "Check updates". There are no background push notifications.
+- Bills (text, PDF, image) use one standard layout with vendor, buyer and an ALADIN+ footer line.
