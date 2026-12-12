@@ -196,3 +196,48 @@ Widget balanceRows(BuildContext c, double open, double paid, double close, {Stri
     kvRow(c, close > 0 ? tr('dueNext') : close < 0 ? tr('advNext') : tr('settled'), inr(close.abs()), vc: close > 0 ? Brand.miss : Brand.paid, big: true, top: true),
   ]);
 }
+
+Future<bool> confirmDelete(BuildContext c) async {
+  final r = await showDialog<bool>(
+    context: c,
+    builder: (ctx) => AlertDialog(
+      title: Text(tr('deleteAsk')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('cancel'))),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: Brand.miss), onPressed: () => Navigator.pop(ctx, true), child: Text(tr('deleteQ'))),
+      ],
+    ),
+  );
+  return r == true;
+}
+
+/// Payment method (online / cash) and UTR. UTR is disabled for cash.
+Widget payMethodRow(String mode, TextEditingController utr, ValueChanged<String> onMode, ValueChanged<String> onUtr) {
+  return row2(
+    DropdownButtonFormField<String>(
+      value: mode,
+      decoration: InputDecoration(labelText: tr('mode')),
+      items: [DropdownMenuItem(value: 'online', child: Text(tr('online'))), DropdownMenuItem(value: 'cash', child: Text(tr('cash')))],
+      onChanged: (v) => onMode(v ?? 'online'),
+    ),
+    field(utr, tr('utr'), type: TextInputType.number, enabled: mode != 'cash', onChanged: onUtr),
+  );
+}
+
+/// Small card that shows how previous balance, this month's bill and payment add up.
+Widget adjustCard(BuildContext c, double open, double bill, double paid) {
+  final close = open + bill - paid;
+  return Container(
+    margin: const EdgeInsets.only(top: 12),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: Theme.of(c).colorScheme.primaryContainer.withOpacity(.45), borderRadius: BorderRadius.circular(14)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(tr('adjPreview'), style: const TextStyle(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 4),
+      if (open != 0) kvRow(c, open > 0 ? tr('prevDue') : tr('advAdj'), open > 0 ? inr(open) : '-${inr(-open)}', vc: open > 0 ? Brand.miss : Brand.paid),
+      kvRow(c, tr('total'), inr(bill)),
+      kvRow(c, tr('paidL'), '-${inr(paid)}', vc: Brand.paid),
+      kvRow(c, close > 0 ? tr('dueNext') : close < 0 ? tr('advNext') : tr('settled'), inr(close.abs()), vc: close > 0 ? Brand.miss : Brand.paid, big: true, top: true),
+    ]),
+  );
+}

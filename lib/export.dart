@@ -47,7 +47,7 @@ List<Section> buildSections(Set<String> mods, List<String> months, bool carry) {
         if (x.e['m'] != m) continue;
         final lines = <String>['${tr('rentAmt')} ${inr(x.amt)}'];
         if (carry && x.open != 0) lines.add('${x.open > 0 ? tr('sCarry') : tr('sAdv')}: ${inr(x.open.abs())}');
-        lines.add('${tr('sPaid')}: ${inr(nd(x.e['paid']))}${sv(x.e['date']).isEmpty ? '' : ' (${dLabel(sv(x.e['date']))})'}');
+        lines.add('${tr('sPaid')}: ${inr(nd(x.e['paid']))}${payInfo(x.e)}');
         if (carry) lines.add('${x.close >= 0 ? tr('sDue') : tr('sAdv')}: ${inr(x.close.abs())}');
         if (sv(x.e['note']).isNotEmpty) lines.add('${tr('note')}: ${x.e['note']}');
         out.add(Section('rent', '${tr('rent')} · ${mLabel(m)} (${app.svcName('rent')})', lines));
@@ -61,7 +61,7 @@ List<Section> buildSections(Set<String> mods, List<String> months, bool carry) {
         if (nd(x.e['adj']) != 0) lines.add('${tr('adj')}: ${nd(x.e['adj']) > 0 ? '+' : ''}${inr(nd(x.e['adj']))}');
         lines.add('${tr('total')}: ${inr(x.amt)}');
         if (carry && x.open != 0) lines.add('${x.open > 0 ? tr('sCarry') : tr('sAdv')}: ${inr(x.open.abs())}');
-        lines.add('${tr('sPaid')}: ${inr(nd(x.e['paid']))}${sv(x.e['date']).isEmpty ? '' : ' (${dLabel(sv(x.e['date']))})'}');
+        lines.add('${tr('sPaid')}: ${inr(nd(x.e['paid']))}${payInfo(x.e)}');
         if (carry) lines.add('${x.close >= 0 ? tr('sDue') : tr('sAdv')}: ${inr(x.close.abs())}');
         if (sv(x.e['note']).isNotEmpty) lines.add('${tr('note')}: ${x.e['note']}');
         out.add(Section('bijli', '${tr('bijli')} · ${mLabel(m)}', lines));
@@ -94,7 +94,7 @@ List<Section> buildSections(Set<String> mods, List<String> months, bool carry) {
       final lines = <String>[];
       for (final l in act) {
         tot += nd(l['emi']);
-        lines.add('${l['name']} (${l['app']}, ${l['no']}): ${inr(nd(l['emi']))} · ${l['paidN']}/${l['total']}');
+        lines.add('${l['name']} (${l['app']}${nd(l['amount']) > 0 ? ', ${inr(nd(l['amount']))}' : ''}): ${inr(nd(l['emi']))} · ${loanPaid(l)}/${l['total']} · ${tr('lastDue')}: ${dLabel(lastEmiDate(l))}');
       }
       lines.add('${tr('monthEmi')}: ${inr(tot)}');
       out.add(Section('loan', tr('loans'), lines));

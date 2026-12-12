@@ -86,6 +86,62 @@ String dLabel(String s) {
   return '${d.day} $name ${d.year}';
 }
 
+// ---------- loan schedule helpers ----------
+DateTime addMonthsClamped(DateTime d, int n) {
+  final first = DateTime(d.year, d.month + n, 1);
+  final dim = DateTime(first.year, first.month + 1, 0).day;
+  return DateTime(first.year, first.month, d.day > dim ? dim : d.day);
+}
+
+Map<String, dynamic> marksOf(Map<String, dynamic> l) {
+  l['marks'] ??= <String, dynamic>{};
+  return l['marks'] as Map<String, dynamic>;
+}
+
+int loanTotal(Map<String, dynamic> l) => ni(l['total']);
+String emiDateOf(Map<String, dynamic> l, int i) => sv(l['first']).isEmpty ? todayS() : fmtD(addMonthsClamped(parseD(sv(l['first'])), i));
+String lastEmiDate(Map<String, dynamic> l) => loanTotal(l) == 0 ? '' : emiDateOf(l, loanTotal(l) - 1);
+
+int loanPaid(Map<String, dynamic> l) {
+  var n = 0;
+  marksOf(l).forEach((k, v) {
+    if (v == 'paid') n++;
+  });
+  return n;
+}
+
+bool loanComplete(Map<String, dynamic> l) => loanTotal(l) > 0 && loanPaid(l) >= loanTotal(l);
+
+/// paid, notyet, lapsed (user marked) or forgot (date passed, never marked), dueToday, future.
+String instStatus(Map<String, dynamic> l, int i) {
+  final m = marksOf(l)['$i'];
+  if (m != null) return m as String;
+  final d = dleft(emiDateOf(l, i));
+  if (d < 0) return 'forgot';
+  if (d == 0) return 'dueToday';
+  return 'future';
+}
+
+/// Installments that need the user's attention: due today, forgotten, or marked "not yet paid".
+List<int> promptIdx(Map<String, dynamic> l) {
+  final out = <int>[];
+  for (var i = 0; i < loanTotal(l); i++) {
+    final st = instStatus(l, i);
+    if (st == 'dueToday' || st == 'forgot' || st == 'notyet') out.add(i);
+    if (st == 'future') break;
+  }
+  return out;
+}
+
+String payInfo(Map<String, dynamic> e) {
+  if (nd(e['paid']) <= 0) return '';
+  final p = <String>[];
+  if (sv(e['date']).isNotEmpty) p.add(dLabel(sv(e['date'])));
+  p.add(e['mode'] == 'cash' ? tr('cash') : tr('online'));
+  if (e['mode'] != 'cash' && sv(e['utr']).isNotEmpty) p.add('UTR ${e['utr']}');
+  return ' (${p.join(', ')})';
+}
+
 // ---------- computed value classes ----------
 class Chain {
   final double open, amt, paid, close, litres, price;
@@ -122,10 +178,11 @@ class AppData extends ChangeNotifier {
         'svN': 0,
         'milk': <String, dynamic>{},
         'rent': [],
+        'rentBase': 0,
         'bijli': [],
         'groc': [],
         'more': [],
-        'cyl': {'booked': false, 'last': todayS(), 'cycle': 44, 'pay': ''},
+        'cyl': {'booked': false, 'last': todayS(), 'cycle': 44, 'pay': '', 'hist': []},
         'loans': [],
         'loanId': 1,
         'loanArch': [],
@@ -162,8 +219,28 @@ class AppData extends ChangeNotifier {
     } catch (_) {
       // unreadable data: start fresh rather than crash
     }
+    _migrate();
     gLang = sv(profile['lang']) == 'hi' ? 'hi' : 'en';
     loaded = true;
+  }
+
+
+  /// Older versions stored loans as a simple counter. Convert them to a dated EMI schedule.
+  void _migrate() {
+    for (final l in L('loans')) {
+      if (sv(l['first']).isNotEmpty) continue;
+      final paidN = ni(l['paidN']);
+      final due = ni(l['due']) < 1 ? 1 : ni(l['due']);
+      final offset = l['paidMonth'] == curM() ? paidN - 1 : paidN;
+      final now = DateTime.now();
+      l['first'] = fmtD(addMonthsClamped(DateTime(now.year, now.month, due > 28 ? 28 : due), -offset));
+      final marks = <String, dynamic>{};
+      for (var i = 0; i < paidN; i++) {
+        marks['$i'] = 'paid';
+      }
+      l['marks'] = marks;
+      l['amount'] ??= 0;
+    }
   }
 
   void _merge(Map<String, dynamic> saved) {
@@ -275,12 +352,17 @@ class AppData extends ChangeNotifier {
 
   // ---- loans ----
   String loanStatus(Map<String, dynamic> l) {
-    if (ni(l['paidN']) >= ni(l['total'])) return 'paid';
-    if (l['paidMonth'] == curM()) return 'paid';
-    return ni(l['due']) < DateTime.now().day ? 'missed' : 'upcoming';
+    if (loanComplete(l)) return 'paid';
+    final p = promptIdx(l);
+    if (p.any((i) => instStatus(l, i) != 'dueToday')) return 'missed';
+    if (p.isNotEmpty) return 'upcoming';
+    for (var i = 0; i < loanTotal(l); i++) {
+      if (emiDateOf(l, i).startsWith(curM())) return instStatus(l, i) == 'paid' ? 'paid' : 'upcoming';
+    }
+    return 'upcoming';
   }
 
-  List<Map<String, dynamic>> get activeLoans => L('loans').where((l) => ni(l['paidN']) < ni(l['total'])).toList();
+  List<Map<String, dynamic>> get activeLoans => L('loans').where((l) => !loanComplete(l)).toList();
 
   // ---- home bills (nav indexes: 1 milk, 2 rent, 3 bijli, 5 loan) ----
   List<BillItem> homeBills() {
@@ -301,10 +383,21 @@ class AppData extends ChangeNotifier {
       }
     }
     for (final l in L('loans')) {
-      final done = ni(l['paidN']) >= ni(l['total']);
-      if (done && l['paidMonth'] != cm) continue;
+      if (loanComplete(l)) continue;
       final name = sv(l['name']);
-      out.add(BillItem(5, RegExp('emi', caseSensitive: false).hasMatch(name) ? name : '$name EMI', '${tr('due')} ${l['due']} · ${ni(l['total']) - ni(l['paidN'])} ${tr('emiLeft')}', nd(l['emi']), loanStatus(l)));
+      final title = RegExp('emi', caseSensitive: false).hasMatch(name) ? name : '$name EMI';
+      final over = promptIdx(l).where((i) => instStatus(l, i) != 'dueToday').toList();
+      if (over.isNotEmpty) {
+        out.add(BillItem(5, title, '${over.length} ${tr('emisPending')} · ${dLabel(emiDateOf(l, over.first))}', nd(l['emi']) * over.length, 'missed'));
+        continue;
+      }
+      for (var i = 0; i < loanTotal(l); i++) {
+        if (emiDateOf(l, i).startsWith(cm)) {
+          final paid = instStatus(l, i) == 'paid';
+          out.add(BillItem(5, title, '${tr('due')} ${dLabel(emiDateOf(l, i))} · ${loanTotal(l) - loanPaid(l)} ${tr('emiLeft')}', nd(l['emi']), paid ? 'paid' : 'upcoming'));
+          break;
+        }
+      }
     }
     return out;
   }

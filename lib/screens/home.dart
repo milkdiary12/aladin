@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../data.dart';
 import '../i18n.dart';
 import '../ui.dart';
+import 'loans.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -176,6 +177,7 @@ class _HomeScreenState extends State<HomeScreen> {
           tile('exams', study.length, const Color(0xFF9A6200)),
         ]),
       ),
+      ..._reminders(context),
       sectionRow(context, filt == 'all' ? tr('billsThis') : tr(filt), action: filt == 'all' ? null : tr('showAll'), onAction: () => setState(() => filt = 'all')),
       if (list.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Center(child: Text(tr('nothing'), style: TextStyle(color: cs.onSurfaceVariant)))),
       for (final b in list) _billTile(context, b),
@@ -204,6 +206,81 @@ class _HomeScreenState extends State<HomeScreen> {
             ])),
       const SizedBox(height: 20),
     ]);
+  }
+
+
+  List<Widget> _reminders(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final out = <Widget>[];
+    // EMI prompts: due today, forgotten or marked "not yet paid".
+    for (final l in app.activeLoans) {
+      final p = promptIdx(l);
+      if (p.isEmpty) continue;
+      final i = p.first;
+      final st = instStatus(l, i);
+      out.add(Container(
+        margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: instColor(st).withOpacity(.14), borderRadius: BorderRadius.circular(16), border: Border.all(color: instColor(st).withOpacity(.5))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.notifications_active_rounded, color: instColor(st), size: 20),
+            const SizedBox(width: 8),
+            Expanded(child: Text('${tr('payYourEmi')} · ${sv(l['name'])}', style: const TextStyle(fontWeight: FontWeight.w800))),
+          ]),
+          const SizedBox(height: 2),
+          Text('${dLabel(emiDateOf(l, i))} · ${inr(nd(l['emi']))} · ${instLabel(st)}${p.length > 1 ? ' · ${p.length} ${tr('emisPending')}' : ''}', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Brand.paid, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
+                onPressed: () {
+                  marksOf(l)['$i'] = 'paid';
+                  app.changed();
+                },
+                child: Text(tr('paid'))),
+            OutlinedButton(
+                style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
+                onPressed: () {
+                  marksOf(l)['$i'] = 'notyet';
+                  app.changed();
+                },
+                child: Text(tr('notYet'))),
+            OutlinedButton(
+                style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
+                onPressed: () {
+                  marksOf(l)['$i'] = 'lapsed';
+                  app.changed();
+                },
+                child: Text(tr('lapsed'))),
+          ]),
+        ]),
+      ));
+    }
+    // Cylinder reminder.
+    final cyl = app.cyl;
+    if (cyl['booked'] != true && sv(cyl['last']).isNotEmpty) {
+      final cycle = ni(cyl['cycle']) <= 0 ? 44 : ni(cyl['cycle']);
+      final left = dleft(fmtD(parseD(sv(cyl['last'])).add(Duration(days: cycle))));
+      if (left <= 5) {
+        final c = left < 0 ? Brand.miss : Brand.gold;
+        out.add(GestureDetector(
+          onTap: () => nav.value = 4,
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: c.withOpacity(.14), borderRadius: BorderRadius.circular(16), border: Border.all(color: c.withOpacity(.5))),
+            child: Row(children: [
+              Icon(Icons.local_fire_department_rounded, color: c),
+              const SizedBox(width: 8),
+              Expanded(child: Text('${left < 0 ? tr('cylOver') : tr('cylSoon')} · ${left < 0 ? -left : left} ${tr('days')}', style: const TextStyle(fontWeight: FontWeight.w700))),
+              const Icon(Icons.chevron_right),
+            ]),
+          ),
+        ));
+      }
+    }
+    return out;
   }
 
   Widget _hb(Widget child, VoidCallback onTap) => InkWell(
