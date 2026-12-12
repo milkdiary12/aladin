@@ -260,11 +260,32 @@ class _HomeScreenState extends State<HomeScreen> {
         ]),
       ));
     }
+    // Household item reminders.
+    for (final g in app.L('groc')) {
+      final r = sv(g['rem']);
+      if (r.isEmpty || g['remDone'] == true || dleft(r) > 2) continue;
+      final late = dleft(r) < 0;
+      final c = late ? Brand.miss : Brand.gold;
+      out.add(Container(
+        margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+        decoration: BoxDecoration(color: c.withOpacity(.14), borderRadius: BorderRadius.circular(16), border: Border.all(color: c.withOpacity(.5))),
+        child: Row(children: [
+          Icon(Icons.shopping_basket_rounded, color: c),
+          const SizedBox(width: 8),
+          Expanded(child: Text('${sv(g['i'])} · ${dLabel(r)}', style: const TextStyle(fontWeight: FontWeight.w700))),
+          TextButton(onPressed: () {
+            g['remDone'] = true;
+            app.changed();
+          }, child: Text(tr('done'))),
+        ]),
+      ));
+    }
     // Cylinder reminder.
     final cyl = app.cyl;
-    if (cyl['booked'] != true && sv(cyl['last']).isNotEmpty) {
+    if (cyl['booked'] != true && app.cylLast.isNotEmpty) {
       final cycle = ni(cyl['cycle']) <= 0 ? 44 : ni(cyl['cycle']);
-      final left = dleft(fmtD(parseD(sv(cyl['last'])).add(Duration(days: cycle))));
+      final left = dleft(fmtD(parseD(app.cylLast).add(Duration(days: cycle))));
       if (left <= 5) {
         final c = left < 0 ? Brand.miss : Brand.gold;
         out.add(GestureDetector(

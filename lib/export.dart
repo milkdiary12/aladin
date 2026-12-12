@@ -90,17 +90,17 @@ List<Section> buildSections(Set<String> mods, List<String> months, bool carry) {
   }
   if (mods.contains('ghar')) {
     final items = app.L('groc').where((g) => months.contains(sv(g['d']).length >= 7 ? sv(g['d']).substring(0, 7) : '')).toList();
-    final more = app.L('more');
-    if (items.isNotEmpty || more.isNotEmpty) {
+    final refs = app.refills.where((r) => months.contains(sv(r['d']).length >= 7 ? sv(r['d']).substring(0, 7) : '')).toList();
+    if (items.isNotEmpty || refs.isNotEmpty) {
       double tot = 0;
       final rows = <BillRow>[];
       for (final g in items) {
         rows.add(BillRow('${g['i']} (${dLabel(sv(g['d']))})', inr(nd(g['a']))));
         tot += nd(g['a']);
       }
-      for (final x in more) {
-        rows.add(BillRow(sv(x['n']), inr(nd(x['a']))));
-        tot += nd(x['a']);
+      for (final r in refs) {
+        rows.add(BillRow('${tr('cylinder')} (${dLabel(sv(r['d']))})', nd(r['amt']) > 0 ? inr(nd(r['amt'])) : '-'));
+        tot += nd(r['amt']);
       }
       rows.add(BillRow(tr('total'), inr(tot), bold: true, line: true));
       final shops = <String>{for (final g in items) sv(g['s'])}..removeWhere((e) => e.isEmpty);

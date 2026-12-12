@@ -6,6 +6,18 @@ import '../sarkari.dart';
 import '../ui.dart';
 
 const _quals = ['q10', 'q12', 'qDip', 'qUG', 'qGrad', 'qMaster', 'qPM'];
+const _common = ['arts', 'commerce', 'science', 'engg', 'cs', 'law', 'edu', 'agri', 'mgmt', 'medical', 'other'];
+const _streamOpts = {
+  'q12': ['science', 'commerce', 'arts'],
+  'qDip': ['civil', 'mech', 'elec', 'electronics', 'cs', 'other'],
+  'qUG': _common,
+  'qGrad': _common,
+  'qMaster': _common,
+  'qPM': _common,
+};
+
+Map<String, dynamic> _streamMap() => app.study['streams'] as Map<String, dynamic>;
+Set<String> _myStreams() => {for (final l in _streamMap().values) for (final x in (l as List)) if (x != 'other') x.toString()};
 
 /// Opens a link only if it is on the allowed site.
 Future<void> openSafe(BuildContext c, String url) async {
@@ -64,10 +76,13 @@ class _StudyScreenState extends State<StudyScreen> {
       };
       final found = await fetchVacancies(skip);
       final pend = app.study['pending'] as List;
+      final mine = _myStreams();
       var n = 0;
       for (final f in found) {
         if (f.level != 0 && f.level > lvl) continue;
-        pend.add({'title': f.title, 'url': f.url, 'last': f.last, 'level': f.level});
+        // Stream only matters for diploma and above posts.
+        if (f.level >= 3 && !streamFits(f.streams, mine)) continue;
+        pend.add({'title': f.title, 'url': f.url, 'last': f.last, 'level': f.level, 'streams': f.streams.toList()});
         n++;
       }
       app.study['lastCheck'] = nowStamp();
@@ -188,10 +203,33 @@ class _StudyScreenState extends State<StudyScreen> {
                     label: Text(tr(q)),
                     selected: qual.contains(q),
                     onSelected: (v) {
-                      v ? qual.add(q) : qual.remove(q);
+                      if (v) {
+                        qual.add(q);
+                      } else {
+                        qual.remove(q);
+                        _streamMap().remove(q);
+                      }
                       _save();
                     }),
             ]),
+            for (final q in _quals.where((q) => qual.contains(q) && _streamOpts.containsKey(q))) ...[
+              const SizedBox(height: 10),
+              Text('${tr('streamFor')} ${tr(q)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final st in _streamOpts[q]!)
+                  FilterChip(
+                      label: Text(tr('st_$st')),
+                      selected: ((_streamMap()[q] as List?) ?? []).contains(st),
+                      onSelected: (v) {
+                        final l = (_streamMap()[q] as List?)?.toList() ?? <dynamic>[];
+                        v ? l.add(st) : l.remove(st);
+                        _streamMap()[q] = l;
+                        _save();
+                      }),
+              ]),
+            ],
+            if (qual.any(_streamOpts.containsKey)) Padding(padding: const EdgeInsets.only(top: 6), child: Text(tr('streamHelp'), style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant))),
             gap,
             SizedBox(
               width: double.infinity,
@@ -213,6 +251,7 @@ class _StudyScreenState extends State<StudyScreen> {
               Wrap(spacing: 6, runSpacing: 4, children: [
                 if (sv(p['last']).isNotEmpty) tagChip('${tr('lastDateL')} ${dLabel(sv(p['last']))}', 'upcoming'),
                 if (ni(p['level']) == 0) tagChip(tr('unknownElig'), 'gold'),
+                for (final st in ((p['streams'] as List?) ?? []).take(3)) tagChip(tr('st_$st'), 'upcoming'),
               ]),
               const SizedBox(height: 8),
               Row(children: [
@@ -260,7 +299,7 @@ class _StudyScreenState extends State<StudyScreen> {
   Widget _updateChips(BuildContext context, Map<String, dynamic> v) {
     final ups = ((v['updates'] as List?) ?? []).cast<Map>();
     if (ups.isEmpty) return Text(tr('noUpd'), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant));
-    const names = {'admit': 'Admit card', 'result': 'Result', 'key': 'Answer key'};
+    const names = {'admit': 'Admit card', 'result': 'Result', 'key': 'Answer key', 'corr': 'Correction'};
     return Wrap(spacing: 6, runSpacing: 6, children: [
       for (final u in ups)
         ActionChip(

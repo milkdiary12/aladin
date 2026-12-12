@@ -226,12 +226,12 @@ class AppData extends ChangeNotifier {
         'bijli': [],
         'groc': [],
         'more': [],
-        'cyl': {'booked': false, 'last': todayS(), 'cycle': 44, 'pay': '', 'hist': []},
+        'cyl': {'booked': false, 'last': '', 'cycle': 44, 'pay': '', 'hist': [], 'refills': []},
         'loans': [],
         'loanId': 1,
         'loanArch': [],
         'todos': [],
-        'study': {'hours': <String, dynamic>{}, 'strategy': '', 'plan': [], 'chap': [], 'vac': [], 'ex': [], 'nid': 1, 'qual': [], 'rejected': [], 'pending': [], 'lastCheck': ''},
+        'study': {'streams': <String, dynamic>{}, 'hours': <String, dynamic>{}, 'strategy': '', 'plan': [], 'chap': [], 'vac': [], 'ex': [], 'nid': 1, 'qual': [], 'rejected': [], 'pending': [], 'lastCheck': ''},
         'others': [],
         'sec': {'on': false, 'method': 'password', 'salt': '', 'h': '', 'q': 'q1', 'a': '', 'rec': ''},
       };
@@ -272,6 +272,26 @@ class AppData extends ChangeNotifier {
   /// Brings data saved by older versions up to the current shape.
   void _migrate() {
     cyl['hist'] ??= <dynamic>[];
+    if (cyl['refills'] == null) {
+      var k = 0;
+      cyl['refills'] = [
+        for (final h in (cyl['hist'] as List)) {'id': DateTime.now().millisecondsSinceEpoch + (k++), 'd': h.toString(), 'amt': 0.0, 'note': ''}
+      ];
+    }
+    // household record: ids, categories, reminders; old "more expenses" become normal entries
+    var gk = 0;
+    for (final g in L('groc')) {
+      g['id'] ??= DateTime.now().millisecondsSinceEpoch + 100000 + (gk++);
+      g['cat'] ??= 'grocery';
+      g['note'] ??= '';
+      g['rem'] ??= '';
+      g['remDone'] ??= false;
+    }
+    final more = db['more'] as List;
+    for (final x in more.cast<Map<String, dynamic>>()) {
+      (db['groc'] as List).add({'id': DateTime.now().millisecondsSinceEpoch + 200000 + (gk++), 'i': sv(x['n']), 's': '', 'a': nd(x['a']), 'd': todayS(), 'bill': null, 'cat': 'other', 'note': '', 'rem': '', 'remDone': false});
+    }
+    more.clear();
     // loans: counter -> dated schedule; default type
     for (final l in L('loans')) {
       l['type'] ??= 'emi';
@@ -301,6 +321,7 @@ class AppData extends ChangeNotifier {
     // study: qualification, rejected list, one linked list of vacancies and exams
     final st = study;
     st['qual'] ??= <dynamic>[];
+    st['streams'] ??= <String, dynamic>{};
     st['rejected'] ??= <dynamic>[];
     st['pending'] ??= <dynamic>[];
     st['lastCheck'] ??= '';
@@ -452,6 +473,14 @@ class AppData extends ChangeNotifier {
       out.add(Bal(e, open, amt, bal));
     }
     return out;
+  }
+
+  List<Map<String, dynamic>> get refills => (cyl['refills'] as List).cast<Map<String, dynamic>>();
+
+  /// Date of the latest cylinder refill (from the records, or the manually set first date).
+  String get cylLast {
+    final d = refills.map((r) => sv(r['d'])).where((x) => x.isNotEmpty).toList()..sort();
+    return d.isEmpty ? sv(cyl['last']) : d.last;
   }
 
   List<Bal> bijliBal() => withBal(L('bijli'), bijliAmt, sortKey: 'rdate');
