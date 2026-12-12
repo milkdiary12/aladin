@@ -2,31 +2,36 @@ import 'package:flutter/material.dart';
 import 'data.dart';
 import 'i18n.dart';
 
-/// Which screen is showing. 0 home, 1 milk, 2 rent, 3 bijli, 4 household, 5 loans, 6 todo, 7 study, 8 other, 9 settings.
+/// Which screen is showing. 0 home, 1 milk, 2 rent, 3 bijli, 4 household records, 5 loans, 6 todo, 7 study, 8 other, 9 settings,
+/// 10 household overview, 11 more. 1-4 and 10 all live inside the Household tab.
 final ValueNotifier<int> nav = ValueNotifier<int>(0);
 
 /// Study tab to open when jumping in from Home ('hours','plan','chap','vac','exams').
 final ValueNotifier<String> studyTab = ValueNotifier<String>('vac');
 
 class Brand {
-  static const indigo = Color(0xFF3B2FA0);
-  static const indigo2 = Color(0xFF5B4BE0);
-  static const gold = Color(0xFFF2A516);
+  // Deep purple primary, lavender secondary, soft lavender-white background.
+  static const indigo = Color(0xFF4A2C8F);
+  static const indigo2 = Color(0xFF6A4BC4);
+  static const lavender = Color(0xFFE9E1F7);
+  static const bg = Color(0xFFF8F6FC);
+  static const gold = Color(0xFFD98A00);
   static const goldSoft = Color(0xFFFFF2D3);
-  static const up = Color(0xFF1D6FD1);
+  static const up = Color(0xFF3A63C8);
   static const miss = Color(0xFFD6312F);
   static const paid = Color(0xFF1B8A52);
-  static const heroGradient = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF2A1F86), Color(0xFF5B4BE0)]);
+  static const heroGradient = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF3F2480), Color(0xFF5A38A8)]);
 }
 
 Color statusColor(String s) => s == 'upcoming' ? Brand.up : s == 'missed' ? Brand.miss : s == 'paid' ? Brand.paid : Brand.gold;
 
 ThemeData buildTheme(Brightness b) {
-  final cs = ColorScheme.fromSeed(seedColor: Brand.indigo, brightness: b, secondary: Brand.gold);
+  final cs = ColorScheme.fromSeed(seedColor: Brand.indigo, brightness: b, secondary: Brand.lavender, primary: b == Brightness.light ? Brand.indigo : null);
   return ThemeData(
     useMaterial3: true,
     colorScheme: cs,
-    scaffoldBackgroundColor: b == Brightness.dark ? const Color(0xFF111020) : const Color(0xFFF4F3F8),
+    scaffoldBackgroundColor: b == Brightness.dark ? const Color(0xFF121018) : Brand.bg,
+    appBarTheme: const AppBarTheme(centerTitle: false),
     inputDecorationTheme: InputDecorationTheme(
       isDense: true,
       filled: true,
@@ -45,7 +50,7 @@ Widget card(BuildContext c, {required Widget child, EdgeInsets? margin, Color? c
   final box = Container(
     margin: margin ?? const EdgeInsets.fromLTRB(16, 0, 16, 12),
     padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(color: color ?? cs.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: cs.outlineVariant)),
+    decoration: BoxDecoration(color: color ?? cs.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: cs.outlineVariant), boxShadow: const [BoxShadow(color: Color(0x0F2A1458), blurRadius: 10, offset: Offset(0, 3))]),
     child: child,
   );
   if (onTap == null) return box;

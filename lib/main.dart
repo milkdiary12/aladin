@@ -11,6 +11,7 @@ import 'screens/household.dart';
 import 'screens/loans.dart';
 import 'screens/todo.dart';
 import 'screens/study.dart';
+import 'screens/hub.dart';
 import 'screens/other.dart';
 import 'screens/settings.dart';
 
@@ -274,18 +275,22 @@ class _LockScreenState extends State<LockScreen> {
   }
 }
 
-// ---------- shell with scrolling bottom menu ----------
-const _menu = <List<dynamic>>[
-  [0, 'home', Icons.home_rounded],
-  [1, 'milk', Icons.local_drink_rounded],
-  [2, 'rent', Icons.house_rounded],
-  [3, 'bijli', Icons.bolt_rounded],
-  [4, 'ghar', Icons.shopping_cart_rounded],
-  [5, 'loan', Icons.credit_card_rounded],
-  [6, 'todo', Icons.check_circle_rounded],
-  [7, 'study', Icons.school_rounded],
-  [8, 'other', Icons.add_circle_rounded],
+// ---------- shell with bottom navigation ----------
+// Bottom tabs: Home, Household (overview, milk, rent, electricity, records), Study, Tasks, More (loans, other, settings).
+const _tabs = <List<dynamic>>[
+  [0, 'home', Icons.home_outlined, Icons.home_rounded],
+  [10, 'hHousehold', Icons.house_outlined, Icons.house_rounded],
+  [7, 'study', Icons.school_outlined, Icons.school_rounded],
+  [6, 'todo', Icons.check_circle_outline, Icons.check_circle_rounded],
+  [11, 'hMore', Icons.apps_outlined, Icons.apps_rounded],
 ];
+
+/// Which bottom tab owns a screen id.
+int _tabOf(int i) {
+  if (i == 0 || i == 6 || i == 7) return i;
+  if (i == 10 || (i >= 1 && i <= 4)) return 10;
+  return 11;
+}
 
 class Shell extends StatelessWidget {
   final VoidCallback onLock;
@@ -294,13 +299,13 @@ class Shell extends StatelessWidget {
   Widget _screen(int i) {
     switch (i) {
       case 1:
-        return const MilkScreen();
       case 2:
-        return const RentScreen();
       case 3:
-        return const BijliScreen();
       case 4:
-        return const HouseholdScreen();
+      case 10:
+        return HouseholdHub(section: i);
+      case 11:
+        return const MoreScreen();
       case 5:
         return const LoansScreen();
       case 6:
@@ -325,38 +330,18 @@ class Shell extends StatelessWidget {
         return PopScope(
           canPop: idx == 0,
           onPopInvoked: (didPop) {
-            if (!didPop) nav.value = 0;
+            if (didPop) return;
+            // loans, other and settings go back to More; everything else goes Home
+            nav.value = (idx == 5 || idx == 8 || idx == 9) ? 11 : 0;
           },
           child: Scaffold(
             body: SafeArea(bottom: false, child: ListenableBuilder(listenable: app, builder: (c, _) => KeyedSubtree(key: ValueKey('${gLang}_$idx'), child: _screen(idx)))),
-            bottomNavigationBar: Container(
-              decoration: BoxDecoration(color: cs.surface, border: Border(top: BorderSide(color: cs.outlineVariant))),
-              child: SafeArea(
-                top: false,
-                child: SizedBox(
-                  height: 64,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    children: [
-                      for (final m in _menu)
-                        InkWell(
-                          borderRadius: BorderRadius.circular(13),
-                          onTap: () => nav.value = m[0] as int,
-                          child: Container(
-                            width: 70,
-                            decoration: BoxDecoration(color: idx == m[0] ? cs.primaryContainer : null, borderRadius: BorderRadius.circular(13)),
-                            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                              Icon(m[2] as IconData, size: 22, color: idx == m[0] ? cs.primary : cs.onSurfaceVariant),
-                              const SizedBox(height: 2),
-                              Text(tr(m[1] as String), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: idx == m[0] ? cs.primary : cs.onSurfaceVariant)),
-                            ]),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: _tabs.indexWhere((t) => t[0] == _tabOf(idx)),
+              onDestinationSelected: (n) => nav.value = _tabs[n][0] as int,
+              destinations: [
+                for (final t in _tabs) NavigationDestination(icon: Icon(t[2] as IconData), selectedIcon: Icon(t[3] as IconData), label: tr(t[1] as String)),
+              ],
             ),
           ),
         );

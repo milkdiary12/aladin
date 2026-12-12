@@ -475,6 +475,25 @@ class AppData extends ChangeNotifier {
     return out;
   }
 
+  /// Household spending of one month by category. Reads the original records, nothing is stored twice.
+  Map<String, double> monthSpend(String m) {
+    final out = <String, double>{'milk': 0, 'rent': 0, 'bijli': 0, 'ghar': 0, 'gas': 0};
+    if (milkMonth(m) != null) out['milk'] = milkChain(m).amt;
+    for (final r in L('rent')) {
+      if (r['m'] == m) out['rent'] = out['rent']! + rentAmt(r);
+    }
+    for (final e in L('bijli')) {
+      if (sv(e['rdate']).startsWith(m)) out['bijli'] = out['bijli']! + bijliAmt(e);
+    }
+    for (final g in L('groc')) {
+      if (sv(g['d']).startsWith(m)) out['ghar'] = out['ghar']! + nd(g['a']);
+    }
+    for (final r in refills) {
+      if (sv(r['d']).startsWith(m)) out['gas'] = out['gas']! + nd(r['amt']);
+    }
+    return out;
+  }
+
   List<Map<String, dynamic>> get refills => (cyl['refills'] as List).cast<Map<String, dynamic>>();
 
   /// Date of the latest cylinder refill (from the records, or the manually set first date).

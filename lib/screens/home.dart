@@ -102,115 +102,236 @@ class _HomeScreenState extends State<HomeScreen> {
     return items;
   }
 
+  Widget _dash(BuildContext context, IconData icon, String title, String big, String sub, VoidCallback onTap, {Color? accent}) {
+    final cs = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: cs.outlineVariant), boxShadow: const [BoxShadow(color: Color(0x0F2A1458), blurRadius: 10, offset: Offset(0, 3))]),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            Icon(icon, size: 20, color: cs.primary),
+            const SizedBox(width: 8),
+            Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant))),
+          ]),
+          const SizedBox(height: 8),
+          Text(big, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: accent ?? cs.onSurface)),
+          const SizedBox(height: 2),
+          Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
+        ]),
+      ),
+    );
+  }
+
+  void _quickAdd(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(tr('hQuick'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 12),
+          Wrap(spacing: 10, runSpacing: 10, children: [
+            for (final q in [
+              ['hQuickTask', Icons.check_circle_outline, 'task'],
+              ['hQuickExp', Icons.receipt_long_outlined, 'exp'],
+              ['hQuickMilk', Icons.local_drink_outlined, 'milk'],
+              ['hQuickRead', Icons.bolt_outlined, 'read'],
+            ])
+              ActionChip(
+                avatar: Icon(q[1] as IconData, size: 18),
+                label: Text(tr(q[0] as String)),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  if (q[2] == 'task') _quickTask(context);
+                  if (q[2] == 'exp') _quickExpense(context);
+                  if (q[2] == 'milk') nav.value = 1;
+                  if (q[2] == 'read') nav.value = 3;
+                },
+              ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  void _quickTask(BuildContext context) {
+    final t = TextEditingController();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(ctx).viewInsets.bottom),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          field(t, tr('hTaskName')),
+          gap,
+          SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                  onPressed: () {
+                    if (t.text.trim().isEmpty) {
+                      toast(ctx, tr('fillAll'));
+                      return;
+                    }
+                    (app.db['todos'] as List).insert(0, {'t': t.text.trim(), 'cat': 'office', 'done': false, 'due': ''});
+                    app.changed();
+                    Navigator.pop(ctx);
+                  },
+                  child: Text(tr('add')))),
+        ]),
+      ),
+    );
+  }
+
+  void _quickExpense(BuildContext context) {
+    final n = TextEditingController(), a = TextEditingController();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(ctx).viewInsets.bottom),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          row2(field(n, tr('item')), field(a, tr('amountL'), type: numType)),
+          gap,
+          SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                  onPressed: () {
+                    if (n.text.trim().isEmpty || a.text.isEmpty) {
+                      toast(ctx, tr('fillAll'));
+                      return;
+                    }
+                    (app.db['groc'] as List).add({'id': DateTime.now().millisecondsSinceEpoch, 'i': n.text.trim(), 's': '', 'a': double.tryParse(a.text) ?? 0, 'd': todayS(), 'bill': null, 'cat': 'other', 'note': '', 'rem': '', 'remDone': false});
+                    app.changed();
+                    Navigator.pop(ctx);
+                  },
+                  child: Text(tr('add')))),
+        ]),
+      ),
+    );
+  }
+
+  void _showPending(BuildContext context, List<BillItem> bills) {
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * .7),
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 24), children: [
+          Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 10), child: Text(tr('hPendList'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+          if (bills.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(tr('hAllPaid'))),
+          for (final b in bills)
+            GestureDetector(
+                onTap: () {
+                  Navigator.pop(ctx);
+                  nav.value = b.nav;
+                },
+                child: _billTile(ctx, b)),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final all = app.homeBills();
-    final study = _studyItems();
-    int cnt(String s) => all.where((b) => b.status == s).length;
-    const order = {'upcoming': 0, 'missed': 1, 'paid': 2};
-    final list = (filt == 'all' ? all : all.where((b) => b.status == filt).toList())..sort((a, b) => order[a.status]!.compareTo(order[b.status]!));
-    final openTodos = app.L('todos').where((t) => t['done'] != true).take(3).toList();
-
-    Widget tile(String k, int n, Color c) {
-      final active = filt == k;
-      return Expanded(
-        child: GestureDetector(
-          onTap: () {
-            if (k == 'exams') {
-              Scrollable.ensureVisible(studyKey.currentContext!, duration: const Duration(milliseconds: 400), curve: Curves.easeOut);
-              return;
-            }
-            setState(() => filt = active ? 'all' : k);
-          },
-          child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 4),
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(color: active ? cs.primaryContainer : cs.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: active ? cs.primary : cs.outlineVariant, width: 1.5)),
-            child: Column(children: [
-              Text('$n', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: c)),
-              Text(tr(k), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant)),
-            ]),
-          ),
-        ),
-      );
+    final hhBills = all.where((b) => b.nav >= 1 && b.nav <= 4 && b.status != 'paid').toList();
+    double hhPend = 0;
+    for (final b in hhBills) {
+      hhPend += b.amt;
     }
+    final spend = app.monthSpend(curM()).values.fold<double>(0, (a, b) => a + b);
+    final shop = app.L('groc').where((g) => sv(g['rem']).isNotEmpty && g['remDone'] != true).length;
+    final todos = app.L('todos').where((t) => t['done'] != true).toList();
+    final todayS_ = todayS();
+    final dueToday = todos.where((t) => sv(t['due']).isNotEmpty && sv(t['due']).compareTo(todayS_) <= 0).length;
+    final vac = app.SL('vac');
+    final applied = vac.where((v) => v['filled'] == true && v['paid'] == true).length;
+    final nextExam = vac.where((v) => v['filled'] == true && v['paid'] == true && sv(v['examDate']).isNotEmpty && dleft(sv(v['examDate'])) >= 0).toList()..sort((a, b) => sv(a['examDate']).compareTo(sv(b['examDate'])));
+    // next EMI / credit cycle across active loans
+    String? emiLine;
+    double emiAmt = 0;
+    var emiDays = 99999;
+    for (final l in app.activeLoans) {
+      for (var i = 0; i < instCount(l); i++) {
+        final st = marksOf(l)['$i'];
+        if (st == 'paid' || st == 'lapsed') continue;
+        final d = dleft(instDate(l, i));
+        if (d < emiDays) {
+          emiDays = d;
+          emiAmt = instAmt(l, i);
+          emiLine = sv(l['name']);
+        }
+        break;
+      }
+    }
+    final upcomingBills = all.where((b) => b.status == 'upcoming').take(4).toList();
 
     return ListView(padding: EdgeInsets.zero, children: [
       Container(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-        decoration: const BoxDecoration(gradient: Brand.heroGradient, borderRadius: BorderRadius.only(bottomLeft: Radius.circular(28), bottomRight: Radius.circular(28))),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+        decoration: const BoxDecoration(gradient: Brand.heroGradient, borderRadius: BorderRadius.only(bottomLeft: Radius.circular(24), bottomRight: Radius.circular(24))),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_greet(), style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800, height: 1.15)),
+              Text(_greet(), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, height: 1.15)),
               const SizedBox(height: 4),
-              Text(_dateLine(), style: const TextStyle(color: Colors.white70, fontSize: 12)),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(color: Colors.white.withOpacity(.16), borderRadius: BorderRadius.circular(99)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.wb_sunny_outlined, size: 15, color: Colors.white),
-                  const SizedBox(width: 6),
-                  Flexible(child: Text(weather.isEmpty ? '...' : weather, style: const TextStyle(color: Colors.white, fontSize: 12))),
-                ]),
-              ),
+              Text('${_dateLine()} · ${_clock()}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              const SizedBox(height: 8),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.wb_sunny_outlined, size: 15, color: Colors.white70),
+                const SizedBox(width: 6),
+                Flexible(child: Text(weather.isEmpty ? '...' : weather, style: const TextStyle(color: Colors.white70, fontSize: 12))),
+              ]),
             ]),
           ),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              _hb(Text(gLang == 'en' ? 'हिं' : 'EN', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)), () => app.setLang(gLang == 'en' ? 'hi' : 'en')),
-              const SizedBox(width: 8),
-              _hb(const Icon(Icons.checklist_rounded, color: Colors.white, size: 20), () => nav.value = 6),
-              const SizedBox(width: 8),
-              _hb(const Icon(Icons.settings_rounded, color: Colors.white, size: 20), () => nav.value = 9),
-            ]),
-            const SizedBox(height: 10),
-            Text(_clock(), style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            _hb(Text(gLang == 'en' ? 'हिं' : 'EN', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)), () => app.setLang(gLang == 'en' ? 'hi' : 'en')),
+            const SizedBox(width: 8),
+            _hb(const Icon(Icons.settings_outlined, color: Colors.white, size: 20), () => nav.value = 9),
           ]),
         ]),
       ),
       Padding(
-        padding: const EdgeInsets.fromLTRB(12, 16, 12, 0),
-        child: Row(children: [
-          tile('upcoming', cnt('upcoming'), Brand.up),
-          tile('missed', cnt('missed'), Brand.miss),
-          tile('paid', cnt('paid'), Brand.paid),
-          tile('exams', study.length, const Color(0xFF9A6200)),
-        ]),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+        child: SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(onPressed: () => _quickAdd(context), icon: const Icon(Icons.add), label: Text(tr('hQuick'))),
+        ),
       ),
       ..._reminders(context),
-      sectionRow(context, filt == 'all' ? tr('billsThis') : tr(filt), action: filt == 'all' ? null : tr('showAll'), onAction: () => setState(() => filt = 'all')),
-      if (list.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Center(child: Text(tr('nothing'), style: TextStyle(color: cs.onSurfaceVariant)))),
-      for (final b in list) _billTile(context, b),
-      sectionRow(context, tr('todayTasks'), action: tr('seeAll'), onAction: () => nav.value = 6),
-      card(context,
-          child: openTodos.isEmpty
-              ? Text(tr('allClear'))
-              : Column(children: [
-                  for (final t in openTodos)
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(children: [const Icon(Icons.radio_button_unchecked, size: 20), const SizedBox(width: 10), Expanded(child: Text(sv(t['t']))), Text(tr(sv(t['cat'])), style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant))])),
-                ])),
-      Container(key: studyKey, child: sectionRow(context, tr('studyExams'), action: tr('seeAll'), onAction: () => nav.value = 7)),
-      if (study.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Center(child: Text(tr('allClear'), style: TextStyle(color: cs.onSurfaceVariant)))),
-      for (final s in study)
-        card(context,
-            margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            onTap: () {
-              studyTab.value = s['tag'] == 'exam' ? 'exams' : 'vac';
-              nav.value = 7;
-            },
-            child: Row(children: [
-              _icon(Icons.school_rounded),
-              const SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(s['n']!, style: const TextStyle(fontWeight: FontWeight.w600)), Text(s['sub']!, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))])),
-              tagChip(tr(const {'exam': 'examTag', 'fill': 'homeFill', 'fee': 'homeFee', 'upd': 'updNew', 'pend': 'vacancies'}[s['tag']] ?? 'examTag'), s['tag'] == 'exam' || s['tag'] == 'upd' ? 'upcoming' : 'gold'),
-            ])),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+        child: GridView.count(
+          crossAxisCount: 2,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 1.45,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            _dash(context, Icons.house_outlined, tr('hHousehold'), inr(spend), tr('hSpent'), () => nav.value = 10),
+            _dash(context, Icons.receipt_long_outlined, tr('hPendBills'), '${hhBills.length}', hhBills.isEmpty ? tr('hAllPaid') : inr(hhPend), () => _showPending(context, hhBills), accent: hhBills.isEmpty ? Brand.paid : Brand.miss),
+            _dash(context, Icons.shopping_basket_outlined, tr('hPendShop'), '$shop', tr('hOpen'), () => nav.value = 4),
+            _dash(context, Icons.check_circle_outline, tr('hTasks'), '${todos.length}', dueToday > 0 ? '$dueToday ${tr('hDueToday')}' : tr('hOpen'), () => nav.value = 6, accent: dueToday > 0 ? Brand.miss : null),
+            _dash(context, Icons.school_outlined, tr('hStudy'), '${vac.length - applied} / $applied', nextExam.isEmpty ? '${tr('hVacTrack')} / ${tr('hApplied')}' : '${sv(nextExam.first['name'])} · ${dleft(sv(nextExam.first['examDate']))} ${tr('daysLeft')}', () => nav.value = 7),
+            _dash(context, Icons.account_balance_wallet_outlined, tr('hLoans'), emiLine == null ? '-' : inr(emiAmt), emiLine == null ? tr('hNoEmi') : '$emiLine · ${emiDays < 0 ? tr('overdue') : emiDays == 0 ? tr('dueToday') : dLabel(fmtD(DateTime.now().add(Duration(days: emiDays))))}', () => nav.value = 5, accent: emiDays < 0 ? Brand.miss : null),
+          ],
+        ),
+      ),
+      if (upcomingBills.isNotEmpty) ...[
+        sectionRow(context, tr('hUpcoming')),
+        for (final b in upcomingBills) _billTile(context, b),
+      ],
       const SizedBox(height: 20),
     ]);
   }
-
 
   List<Widget> _reminders(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -317,7 +438,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _billTile(BuildContext context, BillItem b) {
     final cs = Theme.of(context).colorScheme;
-    const icons = {1: Icons.local_drink_rounded, 2: Icons.house_rounded, 3: Icons.bolt_rounded, 5: Icons.credit_card_rounded};
+    const icons = {1: Icons.local_drink_outlined, 2: Icons.house_outlined, 3: Icons.bolt_outlined, 5: Icons.account_balance_wallet_outlined};
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: b.status == 'missed' ? Brand.miss : cs.outlineVariant)),
