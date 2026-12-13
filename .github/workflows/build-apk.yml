@@ -1,13 +1,25 @@
 name: Build ALADIN+ APK
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      variant:
+        description: "Build isolated test app first; choose release only after rehearsal approval"
+        required: true
+        type: choice
+        options:
+          - test
+          - release
+        default: test
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ALADIN_VARIANT: \${{ inputs.variant }}
     steps:
       - uses: actions/checkout@v4
 
@@ -22,7 +34,33 @@ jobs:
           flutter-version: "3.27.4"
           cache: true
 
-      - name: Generate the Android project
+      - name: Prepare stable signing key
+        env:
+          KEYSTORE_BASE64: \${{ secrets.ALADIN_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: \${{ secrets.ALADIN_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: \${{ secrets.ALADIN_KEY_ALIAS }}
+          KEY_PASSWORD: \${{ secrets.ALADIN_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "\${!name:-}" ]]; then
+              echo "::error::Required signing secret is missing: $name"
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/aladin-release.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          {
+            echo "ALADIN_KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "ALADIN_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "ALADIN_KEY_ALIAS=$KEY_ALIAS"
+            echo "ALADIN_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Generate and configure Android project
         run: |
           flutter create --platforms=android --org com.aditya --project-name aladin_plus .
           rm -f test/widget_test.dart
@@ -36,10 +74,42 @@ jobs:
       - name: Launcher icon
         run: dart run flutter_launcher_icons
 
-      - name: Build release APK
-        run: flutter build apk --release
+      - name: Build signed APK
+        run: flutter build apk --release --build-number=\${{ github.run_number }}
+
+      - name: Verify APK signing certificate
+        env:
+          EXPECTED_FINGERPRINT: \${{ vars.ALADIN_EXPECTED_CERT_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$APK"
+          CERT="$(keytool -printcert -jarfile "$APK")"
+          printf '%s\n' "$CERT"
+          if printf '%s' "$CERT" | grep -qi "Android Debug"; then
+            echo "::error::APK is signed with the Android debug certificate"
+            exit 1
+          fi
+          ACTUAL="$(printf '%s\n' "$CERT" | sed -nE 's/.*SHA256: *//p' | head -n 1 | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+          EXPECTED="$(printf '%s' "$EXPECTED_FINGERPRINT" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+          if [[ -z "$EXPECTED" ]]; then
+            echo "::error::ALADIN_EXPECTED_CERT_SHA256 repository variable is missing"
+            exit 1
+          fi
+          if [[ "$ACTUAL" != "$EXPECTED" ]]; then
+            echo "::error::APK signing fingerprint does not match ALADIN_EXPECTED_CERT_SHA256"
+            exit 1
+          fi
+          echo "Signing certificate fingerprint matches."
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ALADIN-plus-apk
+          name: ALADIN-plus-\${{ inputs.variant }}-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      - name: Remove temporary keystore
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/aladin-release.p12"
