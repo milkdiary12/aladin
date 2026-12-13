@@ -25,10 +25,13 @@ jobs:
       - name: Generate the Android project
         run: |
           flutter create --platforms=android --org com.aditya --project-name aladin_plus .
-          rm -rf test
+          rm -f test/widget_test.dart
           python3 tools/patch_android.py
 
       - run: flutter pub get
+
+      - name: Logic tests
+        run: flutter test
 
       - name: Launcher icon
         run: dart run flutter_launcher_icons
