@@ -6,6 +6,8 @@ import '../ui.dart';
 import 'household.dart';
 import 'ledgers.dart';
 import 'milk.dart';
+import 'inventory.dart';
+import 'notes.dart';
 
 /// Household workspace: one tab bar over Overview, Milk, Rent, Electricity and Grocery & records.
 class HouseholdHub extends StatelessWidget {
@@ -17,7 +19,9 @@ class HouseholdHub extends StatelessWidget {
     [1, 'milk', Icons.local_drink_outlined],
     [2, 'rent', Icons.house_outlined],
     [3, 'bijli', Icons.bolt_outlined],
-    [4, 'hRecords', Icons.shopping_basket_outlined],
+    [4, 'hRecords', Icons.receipt_long_outlined],
+    [12, 'invShop', Icons.inventory_2_outlined],
+    [13, 'notesRec', Icons.sticky_note_2_outlined],
   ];
 
   Widget _body() {
@@ -30,6 +34,10 @@ class HouseholdHub extends StatelessWidget {
         return const BijliScreen();
       case 4:
         return const HouseholdScreen();
+      case 12:
+        return const InventoryScreen();
+      case 13:
+        return const NotesScreen();
       default:
         return const HouseholdOverview();
     }
@@ -65,27 +73,77 @@ class HouseholdHub extends StatelessWidget {
   }
 }
 
-class HouseholdOverview extends StatelessWidget {
+class HouseholdOverview extends StatefulWidget {
   const HouseholdOverview({super.key});
+  @override
+  State<HouseholdOverview> createState() => _HouseholdOverviewState();
+}
+
+class _HouseholdOverviewState extends State<HouseholdOverview> {
+  String m = curM();
+
+  double _sum(Map<String, double> x) => x.values.fold<double>(0, (a, b) => a + b);
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final m = curM();
     final spend = app.monthSpend(m);
     final prev = app.monthSpend(addM(m, -1));
-    final total = spend.values.fold<double>(0, (a, b) => a + b);
-    final prevTotal = prev.values.fold<double>(0, (a, b) => a + b);
+    final total = _sum(spend);
+    final prevTotal = _sum(prev);
+    final pays = app.paymentsOf(m);
+    double paidBills = 0;
+    for (final p in pays) {
+      paidBills += nd(p['amt']);
+    }
+    final billTotal = spend['milk']! + spend['rent']! + spend['bijli']!;
+    final pendBills = billTotal - paidBills;
     final pending = app.homeBills().where((b) => b.nav >= 1 && b.nav <= 4 && b.status != 'paid').toList();
     final names = {'milk': tr('milk'), 'rent': tr('rent'), 'bijli': tr('bijli'), 'ghar': tr('hRecords'), 'gas': tr('hGas')};
     final upcoming = app.L('groc').where((g) => sv(g['rem']).isNotEmpty && g['remDone'] != true).toList()..sort((a, b) => sv(a['rem']).compareTo(sv(b['rem'])));
+    final months = [for (var k = 5; k >= 0; k--) addM(m, -k)];
+    final totals = [for (final x in months) _sum(app.monthSpend(x))];
+    final maxV = totals.fold<double>(1, (a, b) => b > a ? b : a);
     return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
       pageTop(context, tr('hHousehold'), sub: mLabel(m), trailing: OutlinedButton(onPressed: () => showExport(context, 'all'), child: Text(tr('export')))),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        child: Row(children: [
+          IconButton(onPressed: () => setState(() => m = addM(m, -1)), icon: const Icon(Icons.chevron_left)),
+          Expanded(child: Center(child: Text(mLabel(m), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)))),
+          IconButton(onPressed: m == curM() ? null : () => setState(() => m = addM(m, 1)), icon: const Icon(Icons.chevron_right)),
+        ]),
+      ),
       card(context,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(tr('hSpent'), style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
             Text(inr(total), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: cs.primary)),
             if (prevTotal > 0) Text('${mLabel(addM(m, -1))}: ${inr(prevTotal)} (${total >= prevTotal ? '+' : '-'}${inr((total - prevTotal).abs())})', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            if (billTotal > 0) ...[
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: Text('${tr('paidPending')}: ${inr(paidBills)} / ${inr(pendBills > 0 ? pendBills : 0)}', style: const TextStyle(fontWeight: FontWeight.w600))),
+              ]),
+            ],
+          ])),
+      card(context,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            stitle(tr('trend6')),
+            SizedBox(
+              height: 110,
+              child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                for (var k = 0; k < months.length; k++)
+                  Expanded(
+                    child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                      Text(totals[k] == 0 ? '' : inr(totals[k]).replaceAll('₹', ''), style: const TextStyle(fontSize: 9)),
+                      const SizedBox(height: 2),
+                      Container(height: 70 * totals[k] / maxV + 2, margin: const EdgeInsets.symmetric(horizontal: 6), decoration: BoxDecoration(color: months[k] == m ? cs.primary : cs.primary.withOpacity(.3), borderRadius: BorderRadius.circular(4))),
+                      const SizedBox(height: 4),
+                      Text(mLabel(months[k]).split(' ').first, style: const TextStyle(fontSize: 10)),
+                    ]),
+                  ),
+              ]),
+            ),
           ])),
       card(context,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -101,16 +159,31 @@ class HouseholdOverview extends StatelessWidget {
               ),
             if (total == 0) Text(tr('nothing')),
           ])),
-      sectionRow(context, tr('hPendList')),
-      if (pending.isEmpty) card(context, child: Text(tr('hAllPaid'))),
-      for (final b in pending)
+      if (pays.isNotEmpty)
         card(context,
-            margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            onTap: () => nav.value = b.nav,
-            child: Row(children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(b.title, style: const TextStyle(fontWeight: FontWeight.w600)), Text(b.sub, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))])),
-              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [Text(inr(b.amt), style: const TextStyle(fontWeight: FontWeight.w800)), tagChip(tr(b.status), b.status)]),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              stitle(tr('payHistory')),
+              for (final p in pays)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(children: [
+                    Expanded(child: Text('${names[p['src']] ?? p['src']}${sv(p['date']).isEmpty ? '' : ' · ${dLabel(sv(p['date']))}'} · ${p['mode'] == 'cash' ? tr('cash') : tr('online')}')),
+                    Text(inr(nd(p['amt'])), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ]),
+                ),
             ])),
+      if (m == curM()) ...[
+        sectionRow(context, tr('hPendList')),
+        if (pending.isEmpty) card(context, child: Text(tr('hAllPaid'))),
+        for (final b in pending)
+          card(context,
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              onTap: () => nav.value = b.nav,
+              child: Row(children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(b.title, style: const TextStyle(fontWeight: FontWeight.w600)), Text(b.sub, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))])),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [Text(inr(b.amt), style: const TextStyle(fontWeight: FontWeight.w800)), tagChip(tr(b.status), b.status)]),
+              ])),
+      ],
       if (upcoming.isNotEmpty) ...[
         sectionRow(context, tr('hUpcoming')),
         card(context,

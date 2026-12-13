@@ -247,7 +247,7 @@ class _HomeScreenState extends State<HomeScreen> {
       hhPend += b.amt;
     }
     final spend = app.monthSpend(curM()).values.fold<double>(0, (a, b) => a + b);
-    final shop = app.L('groc').where((g) => sv(g['rem']).isNotEmpty && g['remDone'] != true).length;
+    final shop = app.pendingShopping + app.lowStock.length;
     final todos = app.L('todos').where((t) => t['done'] != true).toList();
     final todayS_ = todayS();
     final dueToday = todos.where((t) => sv(t['due']).isNotEmpty && sv(t['due']).compareTo(todayS_) <= 0).length;
@@ -318,7 +318,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             _dash(context, Icons.house_outlined, tr('hHousehold'), inr(spend), tr('hSpent'), () => nav.value = 10),
             _dash(context, Icons.receipt_long_outlined, tr('hPendBills'), '${hhBills.length}', hhBills.isEmpty ? tr('hAllPaid') : inr(hhPend), () => _showPending(context, hhBills), accent: hhBills.isEmpty ? Brand.paid : Brand.miss),
-            _dash(context, Icons.shopping_basket_outlined, tr('hPendShop'), '$shop', tr('hOpen'), () => nav.value = 4),
+            _dash(context, Icons.shopping_basket_outlined, tr('hPendShop'), '$shop', app.lowStock.isEmpty ? tr('hOpen') : '${app.lowStock.length} ${tr('lowStock')}', () => nav.value = 12, accent: app.lowStock.isEmpty ? null : Brand.gold),
             _dash(context, Icons.check_circle_outline, tr('hTasks'), '${todos.length}', dueToday > 0 ? '$dueToday ${tr('hDueToday')}' : tr('hOpen'), () => nav.value = 6, accent: dueToday > 0 ? Brand.miss : null),
             _dash(context, Icons.school_outlined, tr('hStudy'), '${vac.length - applied} / $applied', nextExam.isEmpty ? '${tr('hVacTrack')} / ${tr('hApplied')}' : '${sv(nextExam.first['name'])} · ${dleft(sv(nextExam.first['examDate']))} ${tr('daysLeft')}', () => nav.value = 7),
             _dash(context, Icons.account_balance_wallet_outlined, tr('hLoans'), emiLine == null ? '-' : inr(emiAmt), emiLine == null ? tr('hNoEmi') : '$emiLine · ${emiDays < 0 ? tr('overdue') : emiDays == 0 ? tr('dueToday') : dLabel(fmtD(DateTime.now().add(Duration(days: emiDays))))}', () => nav.value = 5, accent: emiDays < 0 ? Brand.miss : null),

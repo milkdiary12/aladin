@@ -288,7 +288,7 @@ const _tabs = <List<dynamic>>[
 /// Which bottom tab owns a screen id.
 int _tabOf(int i) {
   if (i == 0 || i == 6 || i == 7) return i;
-  if (i == 10 || (i >= 1 && i <= 4)) return 10;
+  if (i == 10 || i == 12 || i == 13 || (i >= 1 && i <= 4)) return 10;
   return 11;
 }
 
@@ -303,6 +303,8 @@ class Shell extends StatelessWidget {
       case 3:
       case 4:
       case 10:
+      case 12:
+      case 13:
         return HouseholdHub(section: i);
       case 11:
         return const MoreScreen();

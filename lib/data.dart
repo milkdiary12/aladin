@@ -226,6 +226,10 @@ class AppData extends ChangeNotifier {
         'bijli': [],
         'groc': [],
         'more': [],
+        'inv': [],
+        'shop': [],
+        'notes': [],
+        'hhInfo': {'property': '', 'landlord': '', 'rentDue': 5, 'provider': '', 'meter': '', 'elecDue': 15, 'supplier': ''},
         'cyl': {'booked': false, 'last': '', 'cycle': 44, 'pay': '', 'hist': [], 'refills': []},
         'loans': [],
         'loanId': 1,
@@ -494,6 +498,65 @@ class AppData extends ChangeNotifier {
     return out;
   }
 
+  Map<String, dynamic> get hhInfo => db['hhInfo'] as Map<String, dynamic>;
+
+  /// Payments made against the bills of one month (milk, rent, electricity). Read from the original records.
+  List<Map<String, dynamic>> paymentsOf(String m) {
+    final out = <Map<String, dynamic>>[];
+    final mk = milkMonth(m);
+    if (mk != null && nd(mk['paid']) > 0) out.add({'src': 'milk', 'date': sv(mk['date']), 'amt': nd(mk['paid']), 'mode': sv(mk['mode'])});
+    for (final r in L('rent')) {
+      if (r['m'] == m && nd(r['paid']) > 0) out.add({'src': 'rent', 'date': sv(r['date']), 'amt': nd(r['paid']), 'mode': sv(r['mode'])});
+    }
+    for (final e in L('bijli')) {
+      if (sv(e['rdate']).startsWith(m) && nd(e['paid']) > 0) out.add({'src': 'bijli', 'date': sv(e['date']), 'amt': nd(e['paid']), 'mode': sv(e['mode'])});
+    }
+    out.sort((a, b) => sv(b['date']).compareTo(sv(a['date'])));
+    return out;
+  }
+
+  // ---- inventory and shopping ----
+  /// Inventory items at or below their minimum stock that are not already waiting on the shopping list.
+  List<Map<String, dynamic>> get lowStock {
+    final pending = {for (final s in L('shop')) if (s['done'] != true && s['invId'] != null) s['invId']};
+    return L('inv').where((i) => nd(i['min']) > 0 && nd(i['qty']) <= nd(i['min']) && !pending.contains(i['id'])).toList();
+  }
+
+  int get pendingShopping => L('shop').where((s) => s['done'] != true).length;
+
+  /// Records a purchase once: marks the shopping item bought, adds ONE household expense, and optionally adds stock.
+  /// Returns false if the item was already bought, so nothing is counted twice.
+  bool buyShopItem(Map<String, dynamic> s, double amount, String date, bool updateStock) {
+    if (s['done'] == true) return false;
+    final expId = DateTime.now().millisecondsSinceEpoch;
+    L('groc').add({'id': expId, 'i': sv(s['name']), 's': '', 'a': amount, 'd': date, 'bill': null, 'cat': 'grocery', 'note': '', 'rem': '', 'remDone': false, 'shopId': s['id']});
+    s['done'] = true;
+    s['doneDate'] = date;
+    s['expId'] = expId;
+    s['paidAmt'] = amount;
+    if (updateStock) {
+      final qty = nd(s['qty']);
+      Map<String, dynamic>? inv;
+      for (final i in L('inv')) {
+        if (i['id'] == s['invId'] || sv(i['name']).toLowerCase() == sv(s['name']).toLowerCase()) {
+          inv = i;
+          break;
+        }
+      }
+      if (inv == null) {
+        inv = {'id': expId + 1, 'name': sv(s['name']), 'cat': 'grocery', 'qty': 0.0, 'unit': sv(s['unit']), 'min': 0.0, 'price': 0.0, 'last': '', 'log': <dynamic>[]};
+        L('inv').add(inv);
+      }
+      inv['qty'] = nd(inv['qty']) + qty;
+      inv['last'] = date;
+      if (qty > 0) inv['price'] = amount / qty;
+      (inv['log'] as List).add({'d': date, 'delta': qty, 'why': 'buy', 'expId': expId});
+      s['invId'] = inv['id'];
+    }
+    changed();
+    return true;
+  }
+
   List<Map<String, dynamic>> get refills => (cyl['refills'] as List).cast<Map<String, dynamic>>();
 
   /// Date of the latest cylinder refill (from the records, or the manually set first date).
@@ -525,6 +588,15 @@ class AppData extends ChangeNotifier {
     if (milkMonth(cm) != null) {
       final c = milkChain(cm);
       out.add(BillItem(1, '${tr('milk')} · ${svcName('milk')}', '${c.days} ${tr('days')} · ${num2(c.litres)} L', c.close > 0 ? c.close : c.amt, c.close > 0 ? 'upcoming' : 'paid'));
+    }
+    // Rent for this month not entered yet: show it as a pending bill using the standard rent and any carried balance.
+    final rb = nd(db['rentBase']);
+    if (rb > 0 && L('rent').every((r) => r['m'] != cm)) {
+      final rows = withBal(L('rent'), rentAmt);
+      final carry = rows.isEmpty ? 0.0 : rows.last.close;
+      final dueDay = ni(hhInfo['rentDue']) <= 0 ? 5 : ni(hhInfo['rentDue']);
+      final late = DateTime.now().day > dueDay;
+      out.add(BillItem(2, '${tr('rent')} · ${svcName('rent')}', '${tr('due')} ${dueDay}/${cm.substring(5)}', rb + (carry > 0 ? carry : 0), late ? 'missed' : 'upcoming'));
     }
     for (final x in withBal(L('rent'), rentAmt)) {
       if (x.e['m'] == cm) {

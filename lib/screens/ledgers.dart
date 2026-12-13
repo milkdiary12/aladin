@@ -12,6 +12,40 @@ double _openBefore(List<Bal> rows, String month) {
   return open;
 }
 
+/// Small editable details card (property, landlord, provider, meter ...). Saved into hhInfo as you type.
+class InfoCard extends StatefulWidget {
+  final String title;
+  final List<List<dynamic>> fields; // [key, label, numeric?]
+  const InfoCard({super.key, required this.title, required this.fields});
+  @override
+  State<InfoCard> createState() => _InfoCardState();
+}
+
+class _InfoCardState extends State<InfoCard> {
+  late final Map<String, TextEditingController> c = {for (final f in widget.fields) f[0] as String: TextEditingController(text: sv(app.hhInfo[f[0]]))};
+  bool open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return card(context,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          InkWell(
+            onTap: () => setState(() => open = !open),
+            child: Row(children: [Expanded(child: stitle(widget.title)), Icon(open ? Icons.expand_less : Icons.expand_more)]),
+          ),
+          if (open)
+            for (final f in widget.fields)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: field(c[f[0]]!, f[1] as String, type: f[2] == true ? TextInputType.number : null, onChanged: (v) {
+                  app.hhInfo[f[0] as String] = f[2] == true ? (int.tryParse(v) ?? 0) : v.trim();
+                  app.changed();
+                }),
+              ),
+        ]));
+  }
+}
+
 // ---------------------------------------------------------------- RENT
 class RentScreen extends StatefulWidget {
   const RentScreen({super.key});
@@ -116,6 +150,11 @@ class _RentScreenState extends State<RentScreen> {
     final pd = paidFor(choice, open + bill, part);
     return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
       pageTop(context, tr('rent'), sub: '${tr('landlord')}: ${app.svcName('rent')}', trailing: OutlinedButton(onPressed: () => showExport(context, 'rent'), child: Text(tr('export')))),
+      InfoCard(title: tr('hDetails'), fields: [
+        ['property', tr('propertyL'), false],
+        ['landlord', tr('landlordL'), false],
+        ['rentDue', tr('rentDueDay'), true],
+      ]),
       card(context,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             stitle(tr('stdRent')),
@@ -327,6 +366,11 @@ class _BijliScreenState extends State<BijliScreen> {
 
     return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
       pageTop(context, tr('bijli'), sub: tr('bijliSub'), trailing: OutlinedButton(onPressed: () => showExport(context, 'bijli'), child: Text(tr('export')))),
+      InfoCard(title: tr('hDetails'), fields: [
+        ['provider', tr('providerL'), false],
+        ['meter', tr('meterL'), false],
+        ['elecDue', tr('elecDueDay'), true],
+      ]),
       card(context,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             stitle(editId == null ? tr('addReading') : tr('editEntry')),
@@ -389,11 +433,11 @@ class _BijliScreenState extends State<BijliScreen> {
           ])),
       sectionRow(context, tr('monthRecords')),
       if (items.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Center(child: Text(tr('nothing')))),
-      for (final x in items) _entry(context, x),
+      for (var k = 0; k < items.length; k++) _entry(context, items[k], k + 1 < items.length ? items[k + 1] : null),
     ]);
   }
 
-  Widget _entry(BuildContext context, Bal x) {
+  Widget _entry(BuildContext context, Bal x, Bal? prev) {
     final cs = Theme.of(context).colorScheme;
     final e = x.e;
     final u = nd(e['cur']) - nd(e['last']);
@@ -417,6 +461,7 @@ class _BijliScreenState extends State<BijliScreen> {
                 }),
           ]),
           if (span.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(span, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))),
+          if (prev != null) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('${tr('vsPrev')}: ${u - (nd(prev.e['cur']) - nd(prev.e['last'])) >= 0 ? '+' : ''}${num2(u - (nd(prev.e['cur']) - nd(prev.e['last'])))} ${tr('units')}', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))),
           kvRow(context, '${num2(nd(e['cur']))} − ${num2(nd(e['last']))} = ${num2(u)} ${tr('units')} × ₹${num2(nd(e['rate']))}', inr(u * nd(e['rate']))),
           if (nd(e['adj']) != 0) kvRow(context, tr('adj').replaceAll(' (+/-)', ''), '${nd(e['adj']) > 0 ? '+' : ''}${inr(nd(e['adj']))}', vc: nd(e['adj']) > 0 ? Brand.miss : Brand.paid, top: true),
           kvRow(context, tr('total'), inr(x.amt), top: true),
