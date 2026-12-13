@@ -8,3 +8,9 @@ ios/
 pubspec.lock
 *.iml
 .idea/
+
+# Android release signing material — never commit these files.
+*.p12
+*.jks
+*.b64
+key.properties
