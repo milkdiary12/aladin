@@ -202,6 +202,9 @@ class MoreScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = [
+      [14, 'remindersT', Icons.notifications_none],
+      [15, 'search', Icons.search],
+      [16, 'reportsT', Icons.bar_chart_outlined],
       [5, 'hLoans', Icons.account_balance_wallet_outlined],
       [8, 'hOtherExp', Icons.add_circle_outline],
       [9, 'hSettings', Icons.settings_outlined],

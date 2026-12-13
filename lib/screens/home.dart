@@ -7,6 +7,7 @@ import '../i18n.dart';
 import '../ui.dart';
 import 'loans.dart';
 import 'study_track.dart';
+import '../insights.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -272,7 +273,8 @@ class _HomeScreenState extends State<HomeScreen> {
         break;
       }
     }
-    final upcomingBills = all.where((b) => b.status == 'upcoming').take(4).toList();
+    final rems = buildReminders().where((r) => !r.actionable).toList();
+    final acts = recentActivity(limit: 6);
 
     return ListView(padding: EdgeInsets.zero, children: [
       Container(
@@ -294,6 +296,8 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           Row(mainAxisSize: MainAxisSize.min, children: [
             _hb(Text(gLang == 'en' ? 'हिं' : 'EN', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)), () => app.setLang(gLang == 'en' ? 'hi' : 'en')),
+            const SizedBox(width: 8),
+            _hb(const Icon(Icons.search, color: Colors.white, size: 20), () => nav.value = 15),
             const SizedBox(width: 8),
             _hb(const Icon(Icons.settings_outlined, color: Colors.white, size: 20), () => nav.value = 9),
           ]),
@@ -326,9 +330,27 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
-      if (upcomingBills.isNotEmpty) ...[
-        sectionRow(context, tr('hUpcoming')),
-        for (final b in upcomingBills) _billTile(context, b),
+      if (rems.isNotEmpty) ...[
+        sectionRow(context, tr('hUpcRem'), action: tr('seeAllR'), onAction: () => nav.value = 14),
+        for (final r in rems.take(6))
+          card(context,
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              onTap: () => nav.value = r.nav,
+              child: Row(children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(r.title, style: const TextStyle(fontWeight: FontWeight.w600)), Text(r.sub, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))])),
+                Text(dLabel(r.date), style: TextStyle(fontSize: 12, color: r.isLate ? Brand.miss : cs.onSurfaceVariant)),
+              ])),
+      ],
+      if (acts.isNotEmpty) ...[
+        sectionRow(context, tr('recentAct')),
+        card(context,
+            child: Column(children: [
+              for (final a in acts)
+                InkWell(
+                  onTap: () => nav.value = a.nav,
+                  child: Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Row(children: [Expanded(child: Text(a.text, maxLines: 1, overflow: TextOverflow.ellipsis)), Text(dLabel(a.date), style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant))])),
+                ),
+            ])),
       ],
       const SizedBox(height: 20),
     ]);

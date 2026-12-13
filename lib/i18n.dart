@@ -4,6 +4,16 @@ import 'dict.dart';
 String gLang = 'en';
 
 const Map<String, List<String>> _extra = {
+  'remindersT': ['Reminders', 'रिमाइंडर'],
+  'reportsT': ['Reports', 'रिपोर्ट'],
+  'searchHint': ['Search bills, items, notes, tasks, loans, study…', 'बिल, सामान, नोट, काम, लोन, पढ़ाई खोजें…'],
+  'yearly': ['Yearly', 'वार्षिक'],
+  'billsPaid': ['Bills paid', 'भरे गए बिल'],
+  'personalSummary': ['Personal summary', 'निजी सारांश'],
+  'emiPaidN': ['EMIs paid', 'भरी गई EMI'],
+  'recentAct': ['Recent activity', 'हाल की गतिविधि'],
+  'hUpcRem': ['Upcoming reminders', 'आने वाले रिमाइंडर'],
+  'seeAllR': ['See all', 'सब देखें'],
   'paidOn': ['paid on', 'भुगतान'],
   'repeatL': ['Repeat', 'दोहराएं'],
   'rep_none': ['Never', 'कभी नहीं'],

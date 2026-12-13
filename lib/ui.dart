@@ -3,7 +3,7 @@ import 'data.dart';
 import 'i18n.dart';
 
 /// Which screen is showing. 0 home, 1 milk, 2 rent, 3 bijli, 4 household records, 5 loans, 6 todo, 7 study, 8 other, 9 settings,
-/// 10 household overview, 11 more, 12 inventory and shopping, 13 notes. 1-4 and 10 all live inside the Household tab.
+/// 10 household overview, 11 more, 12 inventory and shopping, 13 notes, 14 reminders, 15 search, 16 reports. 1-4 and 10 all live inside the Household tab.
 final ValueNotifier<int> nav = ValueNotifier<int>(0);
 
 /// Study tab to open when jumping in from Home ('log','subj','mock','rep','vac','exams').

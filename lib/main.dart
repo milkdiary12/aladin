@@ -12,6 +12,7 @@ import 'screens/loans.dart';
 import 'screens/todo.dart';
 import 'screens/study.dart';
 import 'screens/hub.dart';
+import 'screens/tools.dart';
 import 'screens/other.dart';
 import 'screens/settings.dart';
 
@@ -288,6 +289,7 @@ const _tabs = <List<dynamic>>[
 /// Which bottom tab owns a screen id.
 int _tabOf(int i) {
   if (i == 0 || i == 6 || i == 7) return i;
+  if (i == 15) return 0;
   if (i == 10 || i == 12 || i == 13 || (i >= 1 && i <= 4)) return 10;
   return 11;
 }
@@ -308,6 +310,12 @@ class Shell extends StatelessWidget {
         return HouseholdHub(section: i);
       case 11:
         return const MoreScreen();
+      case 14:
+        return const RemindersScreen();
+      case 15:
+        return const SearchScreen();
+      case 16:
+        return const ReportsScreen();
       case 5:
         return const LoansScreen();
       case 6:
@@ -334,7 +342,7 @@ class Shell extends StatelessWidget {
           onPopInvoked: (didPop) {
             if (didPop) return;
             // loans, other and settings go back to More; everything else goes Home
-            nav.value = (idx == 5 || idx == 8 || idx == 9) ? 11 : 0;
+            nav.value = (idx == 5 || idx == 8 || idx == 9 || idx == 14 || idx == 16) ? 11 : 0;
           },
           child: Scaffold(
             body: SafeArea(bottom: false, child: ListenableBuilder(listenable: app, builder: (c, _) => KeyedSubtree(key: ValueKey('${gLang}_$idx'), child: _screen(idx)))),
