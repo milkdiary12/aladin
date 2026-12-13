@@ -4,6 +4,7 @@ import '../data.dart';
 import '../i18n.dart';
 import '../sarkari.dart';
 import '../ui.dart';
+import 'study_track.dart';
 
 const _quals = ['q10', 'q12', 'qDip', 'qUG', 'qGrad', 'qMaster', 'qPM'];
 const _common = ['arts', 'commerce', 'science', 'engg', 'cs', 'law', 'edu', 'agri', 'mgmt', 'medical', 'other'];
@@ -37,7 +38,7 @@ class StudyScreen extends StatefulWidget {
 }
 
 class _StudyScreenState extends State<StudyScreen> {
-  String tab = studyTab.value == 'exams' ? 'exams' : 'vac';
+  String tab = const {'exams', 'vac', 'log', 'subj', 'mock', 'rep'}.contains(studyTab.value) ? studyTab.value : 'log';
   bool busy = false;
   String msg = '';
   final vN = TextEditingController();
@@ -170,19 +171,20 @@ class _StudyScreenState extends State<StudyScreen> {
             ),
         ]),
       ),
-      Padding(
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<String>(
-            showSelectedIcon: false,
-            segments: [ButtonSegment(value: 'vac', label: Text(tr('vacancies'))), ButtonSegment(value: 'exams', label: Text(tr('examInfo')))],
-            selected: {tab},
-            onSelectionChanged: (s) => setState(() => tab = s.first),
-          ),
-        ),
+        child: Row(children: [
+          for (final t in const [['log', 'tabLog'], ['subj', 'tabSubj'], ['mock', 'tabMock'], ['rep', 'tabRep'], ['vac', 'vacancies'], ['exams', 'examInfo']])
+            Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(tr(t[1])), selected: tab == t[0], onSelected: (_) => setState(() => tab = t[0]))),
+        ]),
       ),
-      if (tab == 'vac') ..._vacTab(context, cs) else ..._examTab(context, cs),
+      if (tab == 'log') const StudyLogTab(),
+      if (tab == 'subj') const SubjectsTab(),
+      if (tab == 'mock') const MockTab(),
+      if (tab == 'rep') const ReportTab(),
+      if (tab == 'vac') ..._vacTab(context, cs),
+      if (tab == 'exams') ..._examTab(context, cs),
     ]);
   }
 

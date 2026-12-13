@@ -362,7 +362,7 @@ class _LoansScreenState extends State<LoansScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Row(children: [
                     SizedBox(width: 30, child: Text('${i + 1}', style: TextStyle(color: cs.onSurfaceVariant))),
-                    Expanded(child: Text('${dLabel(instDate(l, i))} · ${instAmt(l, i) > 0 ? inr(instAmt(l, i)) : '-'}')),
+                    Expanded(child: Text('${dLabel(instDate(l, i))} · ${instAmt(l, i) > 0 ? inr(instAmt(l, i)) : '-'}${((l['pd'] as Map?)?['$i']) != null ? ' · ${tr('paidOn')} ${dLabel(sv((l['pd'] as Map)['$i']))}' : ''}')),
                     if (cr && marksOf(l)['$i'] != 'paid') IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.edit_outlined, size: 18), onPressed: () async {
                       await editCycleAmount(context, l, i);
                       if (mounted) setState(() {});

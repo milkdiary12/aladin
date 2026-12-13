@@ -157,10 +157,17 @@ List<int> promptIdx(Map<String, dynamic> l) {
 /// Set (or clear with null) the status of one payment. Paying the latest credit cycle opens the next one.
 void markInst(Map<String, dynamic> l, int i, String? status) {
   final m = marksOf(l);
+  final pd = (l['pd'] ??= <String, dynamic>{}) as Map<String, dynamic>;
   if (status == null) {
     m.remove('$i');
+    pd.remove('$i');
   } else {
     m['$i'] = status;
+    if (status == 'paid') {
+      pd['$i'] = todayS();
+    } else {
+      pd.remove('$i');
+    }
   }
   if (isCredit(l) && status == 'paid' && i == instCount(l) - 1) {
     final days = ni(l['cycle']) <= 0 ? 15 : ni(l['cycle']);
@@ -235,7 +242,7 @@ class AppData extends ChangeNotifier {
         'loanId': 1,
         'loanArch': [],
         'todos': [],
-        'study': {'streams': <String, dynamic>{}, 'hours': <String, dynamic>{}, 'strategy': '', 'plan': [], 'chap': [], 'vac': [], 'ex': [], 'nid': 1, 'qual': [], 'rejected': [], 'pending': [], 'lastCheck': ''},
+        'study': {'streams': <String, dynamic>{}, 'log': [], 'target': {'daily': 0, 'weekly': 0}, 'subjects': [], 'mocks': [], 'hours': <String, dynamic>{}, 'strategy': '', 'plan': [], 'chap': [], 'vac': [], 'ex': [], 'nid': 1, 'qual': [], 'rejected': [], 'pending': [], 'lastCheck': ''},
         'others': [],
         'sec': {'on': false, 'method': 'password', 'salt': '', 'h': '', 'q': 'q1', 'a': '', 'rec': ''},
       };
@@ -326,6 +333,16 @@ class AppData extends ChangeNotifier {
     final st = study;
     st['qual'] ??= <dynamic>[];
     st['streams'] ??= <String, dynamic>{};
+    // old per-day hours become study sessions, once
+    final oldH = st['hours'];
+    if (oldH is Map && oldH.isNotEmpty) {
+      var k = 0;
+      oldH.forEach((day, v) {
+        final h = v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+        if (h > 0) (st['log'] as List).add({'id': DateTime.now().millisecondsSinceEpoch + (k++), 'd': '$day', 'subj': 0, 'min': (h * 60).round()});
+      });
+      st['hours'] = <String, dynamic>{};
+    }
     st['rejected'] ??= <dynamic>[];
     st['pending'] ??= <dynamic>[];
     st['lastCheck'] ??= '';

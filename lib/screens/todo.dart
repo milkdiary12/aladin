@@ -15,6 +15,8 @@ class _TodoScreenState extends State<TodoScreen> {
   final input = TextEditingController();
   String newCat = 'room';
   String due = '';
+  String newPrio = 'normal', newRep = 'none';
+  static const _prios = ['high', 'normal', 'low'];
   static const cats = ['office', 'study', 'room'];
 
   Color catColor(String c) => c == 'office' ? Brand.up : c == 'study' ? const Color(0xFFB87700) : Brand.paid;
@@ -26,9 +28,11 @@ class _TodoScreenState extends State<TodoScreen> {
       toast(context, tr('fillAll'));
       return;
     }
-    (app.db['todos'] as List).insert(0, {'t': v, 'cat': newCat, 'done': false, 'due': due});
+    (app.db['todos'] as List).insert(0, {'t': v, 'cat': newCat, 'done': false, 'due': due, 'prio': newPrio, 'rep': newRep});
     input.clear();
     due = '';
+    newPrio = 'normal';
+    newRep = 'none';
     app.changed();
     setState(() {});
   }
@@ -37,7 +41,14 @@ class _TodoScreenState extends State<TodoScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final all = app.L('todos');
-    final list = all.where((t) => (cat == 'all' || t['cat'] == cat) && (status == 'all' || (status == 'done') == (t['done'] == true))).toList();
+    final list = all.where((t) => (cat == 'all' || t['cat'] == cat) && (status == 'all' || (status == 'done') == (t['done'] == true))).toList()
+      ..sort((a, b) {
+        final d = (a['done'] == true ? 1 : 0).compareTo(b['done'] == true ? 1 : 0);
+        if (d != 0) return d;
+        final p = _prios.indexOf(sv(a['prio']).isEmpty ? 'normal' : sv(a['prio'])).compareTo(_prios.indexOf(sv(b['prio']).isEmpty ? 'normal' : sv(b['prio'])));
+        if (p != 0) return p;
+        return (sv(a['due']).isEmpty ? '9999' : sv(a['due'])).compareTo(sv(b['due']).isEmpty ? '9999' : sv(b['due']));
+      });
     final doneN = all.where((t) => t['done'] == true).length;
     return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
       pageTop(context, tr('todo'), sub: '$doneN / ${all.length} ${tr('ofDone')}'),
@@ -68,9 +79,27 @@ class _TodoScreenState extends State<TodoScreen> {
             const SizedBox(height: 10),
             DateField(label: tr('dueOpt'), value: due, onChanged: (v) => setState(() => due = v)),
             const SizedBox(height: 10),
+            Text(tr('priority'), style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Wrap(spacing: 6, children: [for (final p in _prios) ChoiceChip(label: Text(tr('prio_$p')), selected: newPrio == p, onSelected: (_) => setState(() => newPrio = p))]),
+            const SizedBox(height: 10),
+            Text(tr('repeatL'), style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Wrap(spacing: 6, children: [for (final r in const ['none', 'daily', 'weekly', 'monthly']) ChoiceChip(label: Text(tr('rep_$r')), selected: newRep == r, onSelected: (_) => setState(() => newRep = r))]),
+            const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: FilledButton(onPressed: _add, child: Text(tr('add')))),
           ])),
     ]);
+  }
+
+  /// Completing a repeating task creates the next one once (never twice, even if toggled back and forth).
+  void _spawnNext(Map<String, dynamic> t) {
+    final rep = sv(t['rep']);
+    if (t['done'] != true || rep.isEmpty || rep == 'none' || t['spawned'] == true) return;
+    final base = parseD(sv(t['due']).isEmpty ? todayS() : sv(t['due']));
+    final next = rep == 'daily' ? base.add(const Duration(days: 1)) : rep == 'weekly' ? base.add(const Duration(days: 7)) : addMonthsClamped(base, 1);
+    t['spawned'] = true;
+    (app.db['todos'] as List).insert(0, {'t': sv(t['t']), 'cat': t['cat'], 'done': false, 'due': fmtD(next), 'prio': t['prio'] ?? 'normal', 'rep': rep});
   }
 
   Widget _taskCard(BuildContext context, Map<String, dynamic> t) {
@@ -95,6 +124,8 @@ class _TodoScreenState extends State<TodoScreen> {
                 const SizedBox(height: 4),
                 Wrap(spacing: 8, children: [
                   Text(tr(sv(t['cat'])), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: c)),
+                  if (sv(t['prio']) == 'high') Text(tr('prio_high'), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Brand.miss)),
+                  if (sv(t['rep']).isNotEmpty && sv(t['rep']) != 'none') Text('↻ ${tr('rep_${sv(t['rep'])}')}', style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
                   if (dueS.isNotEmpty) Text('${tr('dueDate')} ${dLabel(dueS)}', style: TextStyle(fontSize: 11.5, color: overdue ? Brand.miss : cs.onSurfaceVariant, fontWeight: overdue ? FontWeight.w700 : FontWeight.w400)),
                 ]),
               ]),
@@ -123,6 +154,7 @@ class _TodoScreenState extends State<TodoScreen> {
             selected: {done},
             onSelectionChanged: (s) {
               t['done'] = s.first;
+              _spawnNext(t);
               app.changed();
               setState(() {});
             },

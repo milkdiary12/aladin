@@ -6,6 +6,7 @@ import '../data.dart';
 import '../i18n.dart';
 import '../ui.dart';
 import 'loans.dart';
+import 'study_track.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -320,7 +321,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _dash(context, Icons.receipt_long_outlined, tr('hPendBills'), '${hhBills.length}', hhBills.isEmpty ? tr('hAllPaid') : inr(hhPend), () => _showPending(context, hhBills), accent: hhBills.isEmpty ? Brand.paid : Brand.miss),
             _dash(context, Icons.shopping_basket_outlined, tr('hPendShop'), '$shop', app.lowStock.isEmpty ? tr('hOpen') : '${app.lowStock.length} ${tr('lowStock')}', () => nav.value = 12, accent: app.lowStock.isEmpty ? null : Brand.gold),
             _dash(context, Icons.check_circle_outline, tr('hTasks'), '${todos.length}', dueToday > 0 ? '$dueToday ${tr('hDueToday')}' : tr('hOpen'), () => nav.value = 6, accent: dueToday > 0 ? Brand.miss : null),
-            _dash(context, Icons.school_outlined, tr('hStudy'), '${vac.length - applied} / $applied', nextExam.isEmpty ? '${tr('hVacTrack')} / ${tr('hApplied')}' : '${sv(nextExam.first['name'])} · ${dleft(sv(nextExam.first['examDate']))} ${tr('daysLeft')}', () => nav.value = 7),
+            _dash(context, Icons.school_outlined, tr('hStudy'), fmtH(hoursOn(todayS())), nextExam.isEmpty ? '${tr('today')} · ${vac.length - applied} ${tr('hVacTrack')}' : '${sv(nextExam.first['name'])} · ${dleft(sv(nextExam.first['examDate']))} ${tr('daysLeft')}', () => nav.value = 7),
             _dash(context, Icons.account_balance_wallet_outlined, tr('hLoans'), emiLine == null ? '-' : inr(emiAmt), emiLine == null ? tr('hNoEmi') : '$emiLine · ${emiDays < 0 ? tr('overdue') : emiDays == 0 ? tr('dueToday') : dLabel(fmtD(DateTime.now().add(Duration(days: emiDays))))}', () => nav.value = 5, accent: emiDays < 0 ? Brand.miss : null),
           ],
         ),

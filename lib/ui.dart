@@ -6,8 +6,8 @@ import 'i18n.dart';
 /// 10 household overview, 11 more, 12 inventory and shopping, 13 notes. 1-4 and 10 all live inside the Household tab.
 final ValueNotifier<int> nav = ValueNotifier<int>(0);
 
-/// Study tab to open when jumping in from Home ('hours','plan','chap','vac','exams').
-final ValueNotifier<String> studyTab = ValueNotifier<String>('vac');
+/// Study tab to open when jumping in from Home ('log','subj','mock','rep','vac','exams').
+final ValueNotifier<String> studyTab = ValueNotifier<String>('log');
 
 class Brand {
   // Deep purple primary, lavender secondary, soft lavender-white background.
