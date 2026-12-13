@@ -19,7 +19,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      ALADIN_VARIANT: \${{ inputs.variant }}
+      ALADIN_VARIANT: ${{ inputs.variant }}
     steps:
       - uses: actions/checkout@v4
 
@@ -36,10 +36,10 @@ jobs:
 
       - name: Prepare stable signing key
         env:
-          KEYSTORE_BASE64: \${{ secrets.ALADIN_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: \${{ secrets.ALADIN_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: \${{ secrets.ALADIN_KEY_ALIAS }}
-          KEY_PASSWORD: \${{ secrets.ALADIN_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.ALADIN_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ALADIN_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ALADIN_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ALADIN_KEY_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
@@ -75,11 +75,11 @@ jobs:
         run: dart run flutter_launcher_icons
 
       - name: Build signed APK
-        run: flutter build apk --release --build-number=\${{ github.run_number }}
+        run: flutter build apk --release --build-number=${{ github.run_number }}
 
       - name: Verify APK signing certificate
         env:
-          EXPECTED_FINGERPRINT: \${{ vars.ALADIN_EXPECTED_CERT_SHA256 }}
+          EXPECTED_FINGERPRINT: ${{ vars.ALADIN_EXPECTED_CERT_SHA256 }}
         shell: bash
         run: |
           set -euo pipefail
@@ -105,7 +105,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ALADIN-plus-\${{ inputs.variant }}-apk
+          name: ALADIN-plus-${{ inputs.variant }}-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
 
