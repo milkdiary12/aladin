@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 import 'data.dart';
 import 'i18n.dart';
+import 'spaces.dart';
 import 'ui.dart';
 import 'screens/home.dart';
 import 'screens/milk.dart';
@@ -277,22 +278,7 @@ class _LockScreenState extends State<LockScreen> {
 }
 
 // ---------- shell with bottom navigation ----------
-// Bottom tabs: Home, Household (overview, milk, rent, electricity, records), Study, Tasks, More (loans, other, settings).
-const _tabs = <List<dynamic>>[
-  [0, 'home', Icons.home_outlined, Icons.home_rounded],
-  [10, 'hHousehold', Icons.house_outlined, Icons.house_rounded],
-  [7, 'study', Icons.school_outlined, Icons.school_rounded],
-  [6, 'todo', Icons.check_circle_outline, Icons.check_circle_rounded],
-  [11, 'hMore', Icons.apps_outlined, Icons.apps_rounded],
-];
-
-/// Which bottom tab owns a screen id.
-int _tabOf(int i) {
-  if (i == 0 || i == 6 || i == 7) return i;
-  if (i == 15) return 0;
-  if (i == 10 || i == 12 || i == 13 || (i >= 1 && i <= 4)) return 10;
-  return 11;
-}
+// Tabs, route ownership and Back targets live in spaces.dart (Modular Spaces).
 
 class Shell extends StatelessWidget {
   final VoidCallback onLock;
@@ -300,31 +286,31 @@ class Shell extends StatelessWidget {
 
   Widget _screen(int i) {
     switch (i) {
-      case 1:
-      case 2:
-      case 3:
-      case 4:
-      case 10:
-      case 12:
-      case 13:
+      case Routes.milk:
+      case Routes.rent:
+      case Routes.bijli:
+      case Routes.householdRecords:
+      case Routes.householdOverview:
+      case Routes.inventory:
+      case Routes.notes:
         return HouseholdHub(section: i);
-      case 11:
+      case Routes.more:
         return const MoreScreen();
-      case 14:
+      case Routes.reminders:
         return const RemindersScreen();
-      case 15:
+      case Routes.search:
         return const SearchScreen();
-      case 16:
+      case Routes.reports:
         return const ReportsScreen();
-      case 5:
+      case Routes.loans:
         return const LoansScreen();
-      case 6:
+      case Routes.todo:
         return const TodoScreen();
-      case 7:
+      case Routes.study:
         return const StudyScreen();
-      case 8:
+      case Routes.other:
         return const OtherScreen();
-      case 9:
+      case Routes.settings:
         return SettingsScreen(onLock: onLock);
       default:
         return const HomeScreen();
@@ -338,19 +324,19 @@ class Shell extends StatelessWidget {
       builder: (context, idx, _) {
         final cs = Theme.of(context).colorScheme;
         return PopScope(
-          canPop: idx == 0,
+          canPop: idx == Routes.home,
           onPopInvoked: (didPop) {
             if (didPop) return;
-            // loans, other and settings go back to More; everything else goes Home
-            nav.value = (idx == 5 || idx == 8 || idx == 9 || idx == 14 || idx == 16) ? 11 : 0;
+            // loans, other, settings, reminders and reports go back to More; everything else goes Home
+            nav.value = backTarget(idx);
           },
           child: Scaffold(
             body: SafeArea(bottom: false, child: ListenableBuilder(listenable: app, builder: (c, _) => KeyedSubtree(key: ValueKey('${gLang}_$idx'), child: _screen(idx)))),
             bottomNavigationBar: NavigationBar(
-              selectedIndex: _tabs.indexWhere((t) => t[0] == _tabOf(idx)),
-              onDestinationSelected: (n) => nav.value = _tabs[n][0] as int,
+              selectedIndex: tabIndexOf(idx),
+              onDestinationSelected: (n) => nav.value = kSpaces[n].entry,
               destinations: [
-                for (final t in _tabs) NavigationDestination(icon: Icon(t[2] as IconData), selectedIcon: Icon(t[3] as IconData), label: tr(t[1] as String)),
+                for (final sp in kSpaces) NavigationDestination(icon: Icon(sp.icon), selectedIcon: Icon(sp.selectedIcon), label: tr(sp.labelKey)),
               ],
             ),
           ),
