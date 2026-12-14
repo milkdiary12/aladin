@@ -13,4 +13,12 @@ pubspec.lock
 *.p12
 *.jks
 *.b64
+*.keystore
+*.pfx
+*.pem
+*.key
 key.properties
+local.properties
+
+# Python bytecode from the tooling tests
+__pycache__/

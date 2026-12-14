@@ -1,10 +1,12 @@
-name: Build ALADIN+ APK
+name: Build ALADIN+ signed APK
 
+# Manual only. Signing secrets never reach pull requests or push builds.
+# Automatic tests live in tests.yml and use no secrets.
 on:
   workflow_dispatch:
     inputs:
       variant:
-        description: "Build isolated test app first; choose release only after rehearsal approval"
+        description: "test = isolated side-by-side app (com.aditya.aladin_plus.test); release = production id (com.aditya.aladin_plus)"
         required: true
         type: choice
         options:
@@ -18,6 +20,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       ALADIN_VARIANT: ${{ inputs.variant }}
     steps:
@@ -34,75 +37,111 @@ jobs:
           flutter-version: "3.27.4"
           cache: true
 
-      - name: Prepare stable signing key
+      # Secrets are visible only in this step and in "Build signed APK".
+      - name: Decode and validate signing keystore
         env:
-          KEYSTORE_BASE64: ${{ secrets.ALADIN_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ALADIN_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ALADIN_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ALADIN_KEY_PASSWORD }}
+          ALADIN_KEYSTORE_BASE64: ${{ secrets.ALADIN_KEYSTORE_BASE64 }}
+          ALADIN_KEYSTORE_PASSWORD: ${{ secrets.ALADIN_KEYSTORE_PASSWORD }}
+          ALADIN_KEY_ALIAS: ${{ secrets.ALADIN_KEY_ALIAS }}
+          ALADIN_KEY_PASSWORD: ${{ secrets.ALADIN_KEY_PASSWORD }}
+          ALADIN_EXPECTED_CERT_SHA256: ${{ vars.ALADIN_EXPECTED_CERT_SHA256 }}
+          ALADIN_KEYSTORE_PATH: ${{ runner.temp }}/aladin-release.p12
         shell: bash
         run: |
           set -euo pipefail
-          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [[ -z "${!name:-}" ]]; then
-              echo "::error::Required signing secret is missing: $name"
+          umask 077
+          for n in ALADIN_KEYSTORE_BASE64 ALADIN_KEYSTORE_PASSWORD ALADIN_KEY_ALIAS ALADIN_KEY_PASSWORD ALADIN_EXPECTED_CERT_SHA256; do
+            if [[ -z "${!n:-}" ]]; then
+              echo "::error::Required secret or variable is missing: $n"
               exit 1
             fi
           done
-          KEYSTORE_PATH="$RUNNER_TEMP/aladin-release.p12"
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-          test -s "$KEYSTORE_PATH"
-          chmod 600 "$KEYSTORE_PATH"
-          {
-            echo "ALADIN_KEYSTORE_PATH=$KEYSTORE_PATH"
-            echo "ALADIN_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-            echo "ALADIN_KEY_ALIAS=$KEY_ALIAS"
-            echo "ALADIN_KEY_PASSWORD=$KEY_PASSWORD"
-          } >> "$GITHUB_ENV"
+          # A PKCS12 keystore protects the key with the store password.
+          if [[ "$ALADIN_KEY_PASSWORD" != "$ALADIN_KEYSTORE_PASSWORD" ]]; then
+            echo "::error::ALADIN_KEY_PASSWORD must equal ALADIN_KEYSTORE_PASSWORD for a PKCS12 keystore"
+            exit 1
+          fi
+          if ! printf '%s' "$ALADIN_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$ALADIN_KEYSTORE_PATH"; then
+            echo "::error::ALADIN_KEYSTORE_BASE64 is not valid base64"
+            exit 1
+          fi
+          test -s "$ALADIN_KEYSTORE_PATH"
+          # The password is read from the environment, never from the command line.
+          if ! LIST="$(keytool -list -v -keystore "$ALADIN_KEYSTORE_PATH" -storetype PKCS12 \
+                 -storepass:env ALADIN_KEYSTORE_PASSWORD -alias "$ALADIN_KEY_ALIAS" 2>&1)"; then
+            echo "::error::Keystore, keystore password or key alias is invalid"
+            exit 1
+          fi
+          if ! grep -q "Entry type: PrivateKeyEntry" <<<"$LIST"; then
+            echo "::error::The alias is not a private key entry"
+            exit 1
+          fi
+          ACTUAL="$(sed -nE 's/^[[:space:]]*SHA256: *//p' <<<"$LIST" | head -n 1 | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+          EXPECTED="$(printf '%s' "$ALADIN_EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+          if [[ "$ACTUAL" != "$EXPECTED" ]]; then
+            echo "::error::Keystore certificate SHA-256 ($ACTUAL) does not match ALADIN_EXPECTED_CERT_SHA256 ($EXPECTED)"
+            exit 1
+          fi
+          echo "Keystore is valid. Certificate SHA-256: $ACTUAL"
 
-      - name: Generate and configure Android project
+      - name: Generate Android project
         run: |
           flutter create --platforms=android --org com.aditya --project-name aladin_plus .
           rm -f test/widget_test.dart
-          python3 tools/patch_android.py
+
+      # No passwords here: the script only needs the variant and the keystore location.
+      - name: Patch Android project (signing, application id, backup rules)
+        env:
+          ALADIN_KEYSTORE_PATH: ${{ runner.temp }}/aladin-release.p12
+        run: python3 tools/patch_android.py
 
       - run: flutter pub get
 
       - name: Logic tests
         run: flutter test
 
+      - name: Android tooling tests
+        run: python3 -m unittest discover -s tools -p "test_*.py"
+
       - name: Launcher icon
         run: dart run flutter_launcher_icons
 
       - name: Build signed APK
+        env:
+          ALADIN_KEYSTORE_PATH: ${{ runner.temp }}/aladin-release.p12
+          ALADIN_KEYSTORE_PASSWORD: ${{ secrets.ALADIN_KEYSTORE_PASSWORD }}
+          ALADIN_KEY_ALIAS: ${{ secrets.ALADIN_KEY_ALIAS }}
+          ALADIN_KEY_PASSWORD: ${{ secrets.ALADIN_KEY_PASSWORD }}
         run: flutter build apk --release --build-number=${{ github.run_number }}
 
-      - name: Verify APK signing certificate
+      - name: Verify APK signature and certificate fingerprint
         env:
-          EXPECTED_FINGERPRINT: ${{ vars.ALADIN_EXPECTED_CERT_SHA256 }}
+          ALADIN_EXPECTED_CERT_SHA256: ${{ vars.ALADIN_EXPECTED_CERT_SHA256 }}
         shell: bash
         run: |
           set -euo pipefail
           APK="build/app/outputs/flutter-apk/app-release.apk"
           test -s "$APK"
-          CERT="$(keytool -printcert -jarfile "$APK")"
-          printf '%s\n' "$CERT"
-          if printf '%s' "$CERT" | grep -qi "Android Debug"; then
-            echo "::error::APK is signed with the Android debug certificate"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER="$(ls -d "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -z "$APKSIGNER" || ! -x "$APKSIGNER" ]]; then
+            echo "::error::apksigner not found under the Android SDK build-tools"
             exit 1
           fi
-          ACTUAL="$(printf '%s\n' "$CERT" | sed -nE 's/.*SHA256: *//p' | head -n 1 | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
-          EXPECTED="$(printf '%s' "$EXPECTED_FINGERPRINT" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
-          if [[ -z "$EXPECTED" ]]; then
-            echo "::error::ALADIN_EXPECTED_CERT_SHA256 repository variable is missing"
+          if ! "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 23 "$APK" \
+               > "$RUNNER_TEMP/apksigner.out" 2> "$RUNNER_TEMP/apksigner.err"; then
+            cat "$RUNNER_TEMP/apksigner.out" "$RUNNER_TEMP/apksigner.err"
+            echo "::error::APK signature verification failed"
             exit 1
           fi
-          if [[ "$ACTUAL" != "$EXPECTED" ]]; then
-            echo "::error::APK signing fingerprint does not match ALADIN_EXPECTED_CERT_SHA256"
-            exit 1
-          fi
-          echo "Signing certificate fingerprint matches."
+          cat "$RUNNER_TEMP/apksigner.out"
+          python3 tools/check_apk_signature.py "$RUNNER_TEMP/apksigner.out" "$ALADIN_EXPECTED_CERT_SHA256"
 
+      - name: Verify merged manifest, backup rules and application id
+        shell: bash
+        run: python3 tools/verify_manifest.py --variant "$ALADIN_VARIANT" --apk build/app/outputs/flutter-apk/app-release.apk
+
+      # Reached only if both verification steps passed.
       - uses: actions/upload-artifact@v4
         with:
           name: ALADIN-plus-${{ inputs.variant }}-apk
@@ -111,5 +150,9 @@ jobs:
 
       - name: Remove temporary keystore
         if: always()
+        env:
+          ALADIN_KEYSTORE_PATH: ${{ runner.temp }}/aladin-release.p12
         shell: bash
-        run: rm -f "$RUNNER_TEMP/aladin-release.p12"
+        run: |
+          shred -u "$ALADIN_KEYSTORE_PATH" 2>/dev/null || rm -f "$ALADIN_KEYSTORE_PATH"
+          rm -f "$RUNNER_TEMP/apksigner.out" "$RUNNER_TEMP/apksigner.err"
